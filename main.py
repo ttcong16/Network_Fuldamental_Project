@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Build the C++ simulator, run both experiments and compare them with Erlang C."""
+"""Build the C++ simulator, run both experiments and compare them with theory.
+
+M/M/c uses Erlang C. D/M/c uses the arrival-epoch Markov chain of GI/M/c queues.
+"""
 
 import argparse
 from dataclasses import asdict
@@ -7,17 +10,23 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from importlib.metadata import version
 import json
+import math
 from math import factorial
 from pathlib import Path
 import platform
 import subprocess
 import time
 
+import numpy as np
+
 import config
 from lab import build
 from lab import experiment as cfg
 from lab.experiment import make_seed, save_rows, simulate_once, summarize_replications
-from lab.report import POINT_TOTALS, read_summaries, read_sweep, run_validation, write_model_tables
+from lab.report import (POINT_TOTALS, check_saved_grid, read_summaries, read_sweep, run_validation,
+                        write_model_tables)
+
+MAX_CHAIN_STATES = 4000  # enough for rho up to about 0.99 with c = 1
 
 
 def erlang_c(arrival_rate, service_rate, servers):
@@ -48,26 +57,103 @@ def mmc_metrics(arrival_rate, service_rate, servers):
     }
 
 
+def decay_rate(arrival_rate, service_rate, servers, arrival_model="constant"):
+    """Return sigma in (0, 1) with sigma = A*(c mu (1 - sigma)) (Kulkarni, Theorem 7.15).
+
+    A* is the Laplace transform of the interarrival time: exp(-s/lambda) for evenly
+    spaced arrivals and lambda/(lambda + s) for Poisson arrivals, where sigma = rho.
+    """
+    from scipy.optimize import brentq
+
+    cfg.validate_rates(arrival_rate, service_rate, servers)
+    rho = arrival_rate / (servers * service_rate)
+    if arrival_model == "poisson":
+        return rho
+    if arrival_model != "constant":
+        raise ValueError("arrival_model must be poisson or constant")
+    # Solve for t = 1 - sigma. g(t) > 0 near t = 0 when rho < 1 and g(1) < 0.
+    gap = lambda t: -t - math.expm1(-t / rho)
+    return 1 - brentq(gap, 1e-12, 1.0, xtol=1e-15, rtol=1e-15)
+
+
+def arrival_epoch_metrics(arrival_rate, service_rate, servers, arrival_model="constant"):
+    """Return exact GI/M/c metrics from the Markov chain seen by arrivals.
+
+    Kulkarni (Sec. 7.6.2) analyzes G/M/1 through the number of requests X*_n that
+    arrival n finds. With c workers the same chain applies: between two arrivals the
+    system is a pure-death process with rate min(n, c) mu. Its stationary law pi gives
+    P(wait) = sum_{j>=c} pi_j and Wq = sum_{j>=c} pi_j (j - c + 1) / (c mu).
+    """
+    from scipy.linalg import expm
+
+    sigma = decay_rate(arrival_rate, service_rate, servers, arrival_model)
+    # Above c - 1 the law is geometric with ratio sigma. Keep states until sigma^m < 1e-15.
+    states = servers + 1 + math.ceil(math.log(1e-15) / math.log(sigma)) if sigma > 0 else servers + 2
+    if states > MAX_CHAIN_STATES:
+        raise ValueError("load too close to 1 for the truncated arrival-epoch chain")
+    death = np.zeros((states + 1, states + 1))
+    for n in range(1, states + 1):
+        death[n, n - 1] = death[n, n] = min(n, servers) * service_rate
+        death[n, n] *= -1
+    if arrival_model == "constant":
+        between = expm(death / arrival_rate)  # transitions during one fixed gap 1/lambda
+    else:
+        identity = np.eye(states + 1)
+        between = arrival_rate * np.linalg.solve(arrival_rate * identity - death, identity)
+    # The arrival joins (j -> j + 1), then departures happen until the next arrival.
+    step = between[np.minimum(np.arange(states + 1) + 1, states)]
+    system = (step - np.eye(states + 1)).T
+    system[-1] = 1  # replace one balance equation by sum(pi) = 1
+    rhs = np.zeros(states + 1)
+    rhs[-1] = 1
+    pi = np.linalg.solve(system, rhs)
+    if pi[-1] > 1e-12:
+        raise ValueError("arrival-epoch chain truncated too early")
+    busy = np.arange(states + 1) >= servers
+    wait_prob = float(pi[busy].sum())
+    wait = float((pi[busy] * (np.arange(states + 1)[busy] - servers + 1)).sum()) / (servers * service_rate)
+    service = 1 / service_rate
+    return {
+        "wait_prob": wait_prob,
+        "avg_queue": arrival_rate * wait,  # Little's law for the queue
+        "avg_wait_s": wait,
+        "avg_response_s": wait + service,
+        "avg_system": arrival_rate * (wait + service),
+        "utilization": arrival_rate / (servers * service_rate),
+        "throughput_rps": arrival_rate,
+        "avg_service_s": service,
+        "sigma": sigma,
+    }
+
+
+def dmc_metrics(arrival_rate, service_rate, servers):
+    """Calculate the exact D/M/c reference metrics with rates per second."""
+    return arrival_epoch_metrics(arrival_rate, service_rate, servers, "constant")
+
+
 def analytical_point(point):
-    """Combine one Poisson configuration with its theoretical results."""
-    if point.arrival_model != "poisson":
-        raise ValueError("Erlang C is used only for the M/M/c reference")
-    return {**point.metadata(), **mmc_metrics(
-        point.arrival_rate, point.service_rate, point.servers)}
+    """Combine one configuration with Erlang C (M/M/c) or the D/M/c chain."""
+    if point.arrival_model == "poisson":
+        theory = mmc_metrics(point.arrival_rate, point.service_rate, point.servers)
+    else:
+        theory = dmc_metrics(point.arrival_rate, point.service_rate, point.servers)
+    return {**point.metadata(), **theory}
 
 
 def run_analytical_sweep(output_dir=cfg.OUTPUT_DIR, *, save=True):
-    """Calculate the Erlang C reference for both Poisson sweeps."""
+    """Calculate the theoretical reference of every point of both sources."""
     points = cfg.scenarios()
-    rows = [analytical_point(p) for p in points if p.arrival_model == "poisson"]
+    rows = [analytical_point(p) for p in points]
     if save:
         root = cfg.ensure_dirs(output_dir)
         # Update only the theoretical columns when the tables already contain measurements.
         manifest_path = root / "raw/run_info.json"
         summaries = None
         if manifest_path.exists():
-            tables = {name: read_sweep(root, name, points=points) for name in cfg.EXPERIMENTS}
-            if not (root / config.ANALYTICAL_TABLE).exists():
+            if (root / config.ANALYTICAL_TABLES["poisson"]).exists():
+                check_saved_grid(root, points)  # saved runs must match the configured grid
+            else:  # convert results saved by the older one-table-per-sweep format
+                tables = {name: read_sweep(root, name, points=points) for name in cfg.EXPERIMENTS}
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 summaries = read_summaries(tables, manifest).values()
         write_model_tables(root, rows, summaries)
@@ -110,6 +196,8 @@ def write_run_info(output, settings, points, summaries):
         "topology": (f"poisson/constant UDP source -> {cfg.LINK_DATA_RATE}/{cfg.LINK_DELAY} point-to-point "
                      "-> shared FIFO + c workers"),
         "measurement_location": "server application; excludes link/IP/UDP delay",
+        "theory": {"poisson": "Erlang C (Lecture 3, slides 44-50)",
+                   "constant": "GI/M/c arrival-epoch Markov chain (Kulkarni 2nd ed., Sec. 7.6.2), tail < 1e-15"},
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "python": platform.python_version(),
         "packages": {p: version(p) for p in ("numpy", "scipy", "matplotlib")},
@@ -118,8 +206,6 @@ def write_run_info(output, settings, points, summaries):
                          for row in summaries},
         "measurement_definition": "exact arrival cohort after warmup; time averages end at last measured arrival; then drain",
     }
-    if cfg.EXTENDED_SWEEP:
-        manifest["extended_sweep"] = True
     (output / "raw/run_info.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 

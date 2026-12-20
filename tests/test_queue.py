@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from lab import experiment as cfg
 from lab.experiment import make_seed, simulate_once, summarize_replications
 from lab.report import _verify_replications_match, read_sweep, run_validation
-from main import analytical_point, main, mmc_metrics
+from main import analytical_point, arrival_epoch_metrics, decay_rate, dmc_metrics, main, mmc_metrics
 
 
 class QueueTests(unittest.TestCase):
@@ -32,6 +32,40 @@ class QueueTests(unittest.TestCase):
         self.assertAlmostEqual(r["wait_prob"], .8)
         self.assertAlmostEqual(r["avg_queue"], 3.2)
         self.assertAlmostEqual(r["avg_response_s"], 5)
+
+    def test_dm1_matches_kulkarni_closed_form(self):
+        # Kulkarni Thm 7.15-7.17: P(wait) = sigma and Wq = sigma / (mu (1 - sigma)).
+        mu = 40 / 60
+        for rho in (.2, .5, .75, .95):
+            with self.subTest(rho=rho):
+                r = dmc_metrics(rho * mu, mu, 1)
+                sigma = r["sigma"]
+                self.assertAlmostEqual(sigma, math.exp(-(1 - sigma) / rho), places=14)
+                self.assertTrue(0 < sigma < 1)
+                self.assertAlmostEqual(r["wait_prob"], sigma, places=12)
+                self.assertAlmostEqual(r["avg_wait_s"], sigma / (mu * (1 - sigma)), places=8)
+
+    def test_arrival_epoch_chain_reproduces_erlang_c(self):
+        # With exponential gaps the same chain must give Erlang C, which checks the solver itself.
+        for lam, mu, c in ((2, 40 / 60, 4), (.2 * 40 / 60, 40 / 60, 1), (.95 * 8 * 40 / 60, 40 / 60, 8)):
+            with self.subTest(parameters=(lam, mu, c)):
+                chain = arrival_epoch_metrics(lam, mu, c, "poisson")
+                reference = mmc_metrics(lam, mu, c)
+                self.assertAlmostEqual(decay_rate(lam, mu, c, "poisson"), lam / (c * mu))
+                for metric in ("wait_prob", "avg_queue", "avg_wait_s", "avg_response_s"):
+                    self.assertAlmostEqual(chain[metric], reference[metric], delta=1e-8)
+
+    def test_dmc_waiting_structure(self):
+        # GI/M/c: a waiting request waits Exp(c mu (1 - sigma)), and even gaps never wait longer.
+        mu = 40 / 60
+        for c in (2, 4, 8):
+            for rho in (.4, .75, .95):
+                with self.subTest(c=c, rho=rho):
+                    r = dmc_metrics(rho * c * mu, mu, c)
+                    self.assertAlmostEqual(r["avg_wait_s"], r["wait_prob"] / (c * mu * (1 - r["sigma"])), delta=1e-9)
+                    self.assertLess(r["avg_wait_s"], mmc_metrics(rho * c * mu, mu, c)["avg_wait_s"])
+        with self.assertRaises(ValueError):
+            dmc_metrics(4, 1, 4)
 
     def test_invalid_and_unstable_parameters(self):
         for lam, mu, c in [(4, 1, 4), (-1, 1, 4), (1, 0, 4), (1, 1, 0), (1, 1, 1.5)]:
@@ -90,6 +124,14 @@ class QueueTests(unittest.TestCase):
         self.assertLess(abs(r["avg_wait_s"] - theory["avg_wait_s"]), .08)
         self.assertLess(abs(r["avg_response_s"] - theory["avg_response_s"]), .10)
 
+    def test_ns3_constant_arrivals_match_dmc_theory(self):
+        point = cfg.Scenario("known_dmc", "load_sweep", 4, 120, 40, "constant")
+        r = simulate_once(point, make_seed(point.point_id, 0), cfg.SimulationSettings())
+        theory = dmc_metrics(point.arrival_rate, point.service_rate, point.servers)
+        self.assertLess(abs(r["wait_prob"] - theory["wait_prob"]), .03)
+        self.assertLess(abs(r["avg_wait_s"] - theory["avg_wait_s"]), .06)
+        self.assertLess(abs(r["avg_response_s"] - theory["avg_response_s"]), .10)
+
     def test_netanim_observes_queue_without_changing_results(self):
         for model in cfg.ARRIVAL_MODELS:
             with self.subTest(model=model):
@@ -114,13 +156,16 @@ class QueueTests(unittest.TestCase):
 
     def test_default_scope_and_sample_count(self):
         settings = cfg.SimulationSettings()
+        points = cfg.scenarios()
         self.assertEqual(cfg.EXPERIMENTS, ("load_sweep", "server_sweep"))
-        self.assertEqual(len(cfg.scenarios()), 20)
+        self.assertEqual(len(points), 90)
         self.assertEqual(settings.measurement_arrivals, 100_000)
         self.assertEqual(settings.replications, 5)
-        self.assertEqual(len(cfg.scenarios()) * settings.replications * settings.measurement_arrivals, 10_000_000)
+        self.assertEqual(len(points) * settings.replications * settings.measurement_arrivals, 45_000_000)
+        self.assertIn(1, {p.servers for p in points if p.experiment == "load_sweep"})
         for model in cfg.ARRIVAL_MODELS:
-            self.assertEqual(sum(p.arrival_model == model for p in cfg.scenarios()), 10)
+            self.assertEqual(sum(p.arrival_model == model and p.experiment == "load_sweep" for p in points), 40)
+            self.assertEqual(sum(p.arrival_model == model and p.experiment == "server_sweep" for p in points), 5)
 
     def test_constant_arrivals_fifo_and_state_trace(self):
         point = cfg.Scenario("constant_trace", "load_sweep", 2, 108, 60, "constant")
@@ -162,10 +207,13 @@ class QueueTests(unittest.TestCase):
         self.assertAlmostEqual(statistics.mean(gaps), 1 / point.arrival_rate, delta=.03)
         self.assertAlmostEqual(statistics.stdev(gaps) / statistics.mean(gaps), 1, delta=.08)
 
-    def test_erlang_c_is_not_used_for_constant_arrivals(self):
+    def test_each_source_uses_its_own_theory(self):
         point = cfg.Scenario("dmc", "load_sweep", 4, 120, 40, "constant")
-        with self.assertRaisesRegex(ValueError, "only"):
-            analytical_point(point)
+        row = analytical_point(point)
+        expected = dmc_metrics(point.arrival_rate, point.service_rate, point.servers)
+        self.assertEqual(row["arrival_model"], "constant")
+        self.assertAlmostEqual(row["avg_wait_s"], expected["avg_wait_s"])
+        self.assertNotAlmostEqual(row["wait_prob"], mmc_metrics(2, 40 / 60, 4)["wait_prob"], places=2)
         with self.assertRaises(ValueError):
             cfg.Scenario("bad", "load_sweep", 4, 120, 40, "unknown")
 
@@ -185,9 +233,11 @@ class QueueTests(unittest.TestCase):
             ]):
                 main()
             expected = {
-                "analytical/MMc.csv", "simulation/MMc.csv", "simulation/DMc.csv", "summary.md",
-                "figures/analytical_MMc.png", "figures/simulation_MMc.png", "figures/simulation_DMc.png",
-                "figures/validate_MMc.png", "figures/compare_models.png",
+                "analytical/MMc.csv", "analytical/DMc.csv", "simulation/MMc.csv", "simulation/DMc.csv",
+                "summary.md", "figures/analytical_MMc.png", "figures/analytical_DMc.png",
+                "figures/simulation_MMc.png", "figures/simulation_DMc.png",
+                "figures/validate_MMc.png", "figures/validate_DMc.png",
+                "figures/compare_models.png", "figures/worker_sweep.png",
                 "animation/poisson.xml", "animation/constant.xml",
                 "raw/replications.csv", "raw/run_info.json",
             }
@@ -196,21 +246,21 @@ class QueueTests(unittest.TestCase):
             result = manifest["validation"]
             for model in cfg.ARRIVAL_MODELS:
                 self.assertEqual(ET.parse(root / "animation" / f"{model}.xml").getroot().tag, "anim")
-            theory = cfg.load_rows(root / "analytical/MMc.csv")
-            self.assertEqual(len(theory), 10)
-            self.assertEqual({r["arrival_model"] for r in theory}, {"poisson"})
             for filename, model in (("MMc.csv", "poisson"), ("DMc.csv", "constant")):
-                rows = cfg.load_rows(root / "simulation" / filename)
-                self.assertEqual(len(rows), 10)
-                self.assertEqual({r["arrival_model"] for r in rows}, {model})
+                for folder in ("analytical", "simulation"):
+                    rows = cfg.load_rows(root / folder / filename)
+                    self.assertEqual(len(rows), 45)
+                    self.assertEqual({r["arrival_model"] for r in rows}, {model})
             tables = [row for name in cfg.EXPERIMENTS for row in read_sweep(root, name)]
-            self.assertEqual(len(tables), 80)
+            self.assertEqual(len(tables), 360)
             primary = [row for row in tables if row["metric"] in cfg.PRIMARY_METRICS]
-            self.assertEqual(len(primary), 40)
+            self.assertEqual(len(primary), 180)
             for row in primary:
                 m, d = float(row["poisson_mean"]), float(row["constant_mean"])
                 self.assertEqual(float(row["absolute_error"]), abs(m - float(row["theory"])))
+                self.assertEqual(float(row["constant_absolute_error"]), abs(d - float(row["constant_theory"])))
                 self.assertEqual(float(row["constant_minus_poisson"]), d - m)
+            self.assertIn("Đối chiếu D/M/1", (root / "summary.md").read_text(encoding="utf-8"))
             # Even a secondary statistic must still be verified against the raw replications.
             path = root / "simulation/DMc.csv"
             rows = cfg.load_rows(path)
@@ -218,11 +268,12 @@ class QueueTests(unittest.TestCase):
             cfg.save_rows(path, rows)
             with self.assertRaisesRegex(ValueError, "raw/summary mismatch"):
                 run_validation(root)
-        self.assertEqual(result["points"], 20)
-        self.assertEqual(result["replication_runs"], 100)
-        self.assertEqual(result["total_measured_arrivals"], 100000)
-        self.assertEqual(result["mmc_theory_comparisons"], 40)
-        self.assertEqual(result["arrival_comparisons"], 40)
+        self.assertEqual(result["points"], 90)
+        self.assertEqual(result["replication_runs"], 450)
+        self.assertEqual(result["total_measured_arrivals"], 450_000)
+        self.assertEqual(result["mmc_theory_comparisons"], 180)
+        self.assertEqual(result["dmc_theory_comparisons"], 180)
+        self.assertEqual(result["arrival_comparisons"], 180)
 
     def test_student_t_interval(self):
         point = cfg.scenarios()[0]

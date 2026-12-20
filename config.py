@@ -10,19 +10,15 @@ ROOT = Path(__file__).resolve().parent
 
 # Queue and link settings. Rates in the sweep are in requests per minute.
 SERVICE_RATE_PER_MINUTE = 40.0  # mu per worker
-LOAD_SERVERS = 4
-RHO_VALUES = (0.2, 0.4, 0.6, 0.8, 0.9)
+LOAD_SERVER_VALUES = (1, 2, 4, 6, 8)  # Worker counts crossed with every load below; c = 1 matches Kulkarni Thm 7.15-7.17.
+RHO_VALUES = (0.20, 0.40, 0.50, 0.60, 0.75, 0.80, 0.90, 0.95)
 FIXED_ARRIVAL_RATE_PER_MINUTE = 120.0  # lambda for the worker sweep
 SERVER_VALUES = (4, 5, 6, 7, 8)
 WAIT_PROB_TARGET = 0.10
+# Relative errors are also summarized over points whose 5 runs saw at least this many waiting requests.
+MIN_WAITS_FOR_RELATIVE_ERROR = 100
 LINK_DATA_RATE = "1Gbps"
 LINK_DELAY = "1us"
-
-# Add worker counts and loads to the crossed sweep when enabled.
-EXTENDED_SWEEP = False
-EXTRA_LOAD_SERVERS = (2, 6, 8)
-EXTRA_RHO_VALUES = (0.50, 0.75, 0.95)
-EXTENDED_OUTPUT_DIR = ROOT / "results_extended"
 
 # Sample sizes, seed and output directory for the full run.
 FULL_OUTPUT_DIR = ROOT / "results"
@@ -39,20 +35,20 @@ QUICK_ARRIVALS = 1_000
 QUICK_REPLICATIONS = 3
 
 # Independent short runs for NetAnim exports.
+DEMO_SERVERS = 4
 DEMO_RHO = 0.90
 DEMO_ARRIVALS = 200
 DEMO_RUN = 1
 
 # Output names and measurement columns shared by the pipeline.
-if QUICK_RUN:
-    OUTPUT_DIR = QUICK_OUTPUT_DIR / "extended" if EXTENDED_SWEEP else QUICK_OUTPUT_DIR
-else:
-    OUTPUT_DIR = EXTENDED_OUTPUT_DIR if EXTENDED_SWEEP else FULL_OUTPUT_DIR
+OUTPUT_DIR = QUICK_OUTPUT_DIR if QUICK_RUN else FULL_OUTPUT_DIR
 
 ARRIVAL_MODELS = ("poisson", "constant")
 MODEL_LABELS = {"poisson": "M/M/c", "constant": "D/M/c"}
 MODEL_FILES = {"poisson": "MMc", "constant": "DMc"}
-ANALYTICAL_TABLE = Path("analytical") / f"{MODEL_FILES['poisson']}.csv"
+# Erlang C for M/M/c; arrival-epoch Markov chain (Kulkarni, Sec. 7.6.2) for D/M/c.
+ANALYTICAL_TABLES = {model: Path("analytical") / f"{name}.csv" for model, name in MODEL_FILES.items()}
+THEORY_LABELS = {"poisson": "Erlang C", "constant": "GI/M/c chain"}
 EXPERIMENTS = ("load_sweep", "server_sweep")
 PRIMARY_METRICS = ("wait_prob", "avg_queue", "avg_wait_s", "avg_response_s")
 METRICS = PRIMARY_METRICS + ("avg_system", "utilization", "throughput_rps", "avg_service_s")

@@ -13,8 +13,7 @@ import statistics
 import subprocess
 from config import (
     ARRIVAL_MODELS, DEFAULT_ARRIVALS, DEFAULT_REPLICATIONS, DEFAULT_SEED, DEFAULT_WARMUP,
-    EXPERIMENTS, EXTENDED_SWEEP, EXTRA_LOAD_SERVERS, EXTRA_RHO_VALUES,
-    FIXED_ARRIVAL_RATE_PER_MINUTE, LINK_DATA_RATE, LINK_DELAY, LOAD_SERVERS,
+    EXPERIMENTS, FIXED_ARRIVAL_RATE_PER_MINUTE, LINK_DATA_RATE, LINK_DELAY, LOAD_SERVER_VALUES,
     METRICS, OUTPUT_DIR, PRIMARY_METRICS, RHO_VALUES, SERVER_VALUES, SERVICE_RATE_PER_MINUTE,
 )
 
@@ -105,11 +104,8 @@ class SimulationSettings:
 
 def scenarios():
     """Create matched Poisson and deterministic points for both sweeps."""
-    load_servers = (LOAD_SERVERS,)
-    loads = RHO_VALUES
-    if EXTENDED_SWEEP:
-        load_servers = sorted({LOAD_SERVERS, *EXTRA_LOAD_SERVERS})
-        loads = sorted({*RHO_VALUES, *EXTRA_RHO_VALUES})
+    load_servers = sorted(set(LOAD_SERVER_VALUES))
+    loads = sorted(set(RHO_VALUES))
 
     points = []
     for model in ARRIVAL_MODELS:

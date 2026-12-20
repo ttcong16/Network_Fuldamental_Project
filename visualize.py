@@ -25,7 +25,8 @@ EXTRA_PANELS = (
     ("throughput_rps", "Requests/s", "Completion throughput", 1.0),
     ("avg_service_s", "Service time (s)", "Average service time", 1.0),
 )
-BLUE, ORANGE, INK = "#2563eb", "#d85b21", "#18283c"
+BLUE, ORANGE, GREEN, INK = "#2563eb", "#d85b21", "#14866d", "#18283c"
+THEORY_COLUMNS = {"poisson": "theory", "constant": "constant_theory"}
 
 
 def save_figure(fig, path):
@@ -113,28 +114,23 @@ def plot_experiment(experiment, output_dir=cfg.OUTPUT_DIR, *, filename=None):
     rows = read_sweep(root, experiment)
     manifest = json.loads((root / "raw/run_info.json").read_text(encoding="utf-8"))
     settings = manifest["settings"]
-    extended = manifest.get("extended_sweep", False)
     path = root / "figures" / (filename or f"{experiment}.png")
-    if experiment == "load_sweep" and extended:
+    if experiment == "load_sweep":
         return plot_load_matrix(rows, settings, path)
 
     first = rows[0]
-    xcol = "rho" if experiment == "load_sweep" else "servers"
-    rows.sort(key=lambda r: float(r[xcol]))
-    if experiment == "load_sweep":
-        subtitle = f"Load sweep | c = {int(first['servers'])} workers"
-        xlabel = r"Load $\rho = \lambda/(c\mu)$"
-    else:
-        subtitle = f"Worker sweep | arrivals = {float(first['lambda_per_minute']):g} requests/min"
-        xlabel = "Number of workers, c"
+    rows.sort(key=lambda r: int(r["servers"]))
+    subtitle = f"Worker sweep | arrivals = {float(first['lambda_per_minute']):g} requests/min"
     subtitle += f" | service = {float(first['mu_per_minute']):g} requests/min/worker"
-    panels = PANELS + EXTRA_PANELS if extended else PANELS
-    columns = len(panels) // 2
-    fig, axes = plt.subplots(2, columns, figsize=(17.8, 8.0) if extended else (11.5, 8.0))
-    fig.suptitle("Two arrival models vs M/M/c reference", x=0.065, y=0.975, ha="left", fontsize=17, fontweight="bold")
+    panels = PANELS + EXTRA_PANELS
+    fig, axes = plt.subplots(2, len(panels) // 2, figsize=(17.8, 8.0))
+    fig.suptitle("Two arrival models vs their theory", x=0.065, y=0.975, ha="left", fontsize=17, fontweight="bold")
     fig.text(0.065, 0.925, subtitle, fontsize=10, color="#52647a")
-    handles = [Line2D([], [], color=BLUE, lw=2, label="M/M/c theory")]
-    colors = {"poisson": ORANGE, "constant": "#14866d"}
+    colors = {"poisson": ORANGE, "constant": GREEN}
+    theory_colors = {"poisson": BLUE, "constant": GREEN}
+    handles = [Line2D([], [], color=theory_colors[model], lw=2, alpha=.55 if model == "constant" else 1,
+                      label=f"{config.MODEL_LABELS[model]} theory ({config.THEORY_LABELS[model]})")
+               for model in cfg.ARRIVAL_MODELS]
     markers = {"poisson": "o", "constant": "s"}
     for model in cfg.ARRIVAL_MODELS:
         handles.append(Line2D([], [], color=colors[model], marker=markers[model],
@@ -142,9 +138,10 @@ def plot_experiment(experiment, output_dir=cfg.OUTPUT_DIR, *, filename=None):
                               label=f"{config.MODEL_LABELS[model]} ns-3 + 95% CI"))
     for ax, (metric, ylabel, title, scale) in zip(axes.flat, panels):
         group = [r for r in rows if r["metric"] == metric]
-        x = np.array([float(r[xcol]) for r in group])
-        ax.plot(x, [float(r["theory"]) * scale for r in group],
-                color=BLUE, lw=2, marker="." if experiment == "server_sweep" else None)
+        x = np.array([int(r["servers"]) for r in group])
+        for model in cfg.ARRIVAL_MODELS:
+            ax.plot(x, [float(r[THEORY_COLUMNS[model]]) * scale for r in group], color=theory_colors[model],
+                    lw=2, alpha=.55 if model == "constant" else 1, marker=".")
         for model in cfg.ARRIVAL_MODELS:
             y = np.array([float(r[f"{model}_mean"]) * scale for r in group])
             lo = np.array([float(r[f"{model}_ci95_low"]) * scale for r in group])
@@ -152,24 +149,20 @@ def plot_experiment(experiment, output_dir=cfg.OUTPUT_DIR, *, filename=None):
             ax.errorbar(x, y, yerr=np.vstack((y - lo, hi - y)), fmt=markers[model] + "--",
                         color=colors[model], ecolor=colors[model], ms=4.8, capsize=3, lw=1.2,
                         markerfacecolor="white", markeredgewidth=1.4, zorder=3)
-        if experiment == "server_sweep":
-            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-            if metric == "wait_prob":
-                ax.axhline(100 * config.WAIT_PROB_TARGET, color="#a63a50", lw=1, ls=":")
-                ax.text(.98, .97, f"Design target: {config.WAIT_PROB_TARGET:.0%}", transform=ax.transAxes,
-                        ha="right", va="top", color="#a63a50", fontsize=9)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        if metric == "wait_prob":
+            ax.axhline(100 * config.WAIT_PROB_TARGET, color="#a63a50", lw=1, ls=":")
+            ax.text(.98, .97, f"Design target: {config.WAIT_PROB_TARGET:.0%}", transform=ax.transAxes,
+                    ha="right", va="top", color="#a63a50", fontsize=9)
         ax.set_title(title, loc="left", fontsize=11, pad=10)
-        ax.set_xlabel(xlabel)
+        ax.set_xlabel("Number of workers, c")
         ax.set_ylabel(ylabel)
-        if extended:
-            ax.set_ylim(0, ax.get_ylim()[1] * 1.07)
-        else:
-            ax.set_ylim(bottom=0)
+        ax.set_ylim(0, ax.get_ylim()[1] * 1.07)
         ax.margins(x=.055)
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.5, .043),
                ncol=len(handles), frameon=False, fontsize=9)
     note = (f"{settings['replications']} runs/point; {settings['measurement_arrivals']:,} arrivals/run. "
-            "D/M/c: experimental comparison; no Erlang C validation.")
+            "D/M/c theory: arrival-epoch Markov chain of the GI/M/c queue (Kulkarni, Sec. 7.6.2).")
     fig.text(.065, .022, note, fontsize=8.2, color="#52647a")
     fig.tight_layout(rect=(.025, .09, .99, .90), h_pad=2.1, w_pad=2)
     return save_figure(fig, path)
@@ -183,10 +176,11 @@ def plot_model_group(root, rows, kind, model):
 
     label = config.MODEL_LABELS[model]
     model_file = config.MODEL_FILES[model]
+    reference = config.THEORY_LABELS[model]
     subtitle = {
-        "analytical": "Erlang C reference",
+        "analytical": f"{reference} reference",
         "simulation": "ns-3 simulation with 95% confidence intervals",
-        "validate": "Erlang C reference and ns-3 validation",
+        "validate": f"{reference} reference and ns-3 validation",
     }[kind]
     workers = sorted({int(row["servers"]) for row in rows})
     loads = sorted({round(float(row["rho"]), 10) for row in rows})
@@ -203,7 +197,7 @@ def plot_model_group(root, rows, kind, model):
                            key=lambda row: float(row["rho"]))
             x = np.array([float(row["rho"]) for row in group])
             if kind in ("analytical", "validate"):
-                ax.plot(x, [float(row["theory"]) * scale for row in group], color=color, lw=1.7)
+                ax.plot(x, [float(row[THEORY_COLUMNS[model]]) * scale for row in group], color=color, lw=1.7)
             if kind in ("simulation", "validate"):
                 mean = np.array([float(row[f"{model}_mean"]) * scale for row in group])
                 low = np.array([float(row[f"{model}_ci95_low"]) * scale for row in group])
@@ -221,11 +215,11 @@ def plot_model_group(root, rows, kind, model):
     handles = [Line2D([], [], color=colors[i % len(colors)], lw=1.7, label=f"c = {c}")
                for i, c in enumerate(workers)]
     if kind == "validate":
-        handles.extend((Line2D([], [], color=INK, label="Erlang C"),
+        handles.extend((Line2D([], [], color=INK, label=reference),
                         Line2D([], [], color=INK, marker="o", ls="", markerfacecolor="white",
                                label="ns-3 + 95% CI")))
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(.5, .037),
-               ncol=min(len(handles), 6), frameon=False, fontsize=9)
+               ncol=min(len(handles), 7), frameon=False, fontsize=9)
     fig.tight_layout(rect=(.025, .095, .99, .90), h_pad=2.1, w_pad=2)
     return save_figure(fig, root / "figures" / f"{kind}_{model_file}.png")
 
@@ -233,21 +227,18 @@ def plot_model_group(root, rows, kind, model):
 def make_all_figures(output_dir=cfg.OUTPUT_DIR):
     """Save figures by model and a side-by-side model comparison."""
     root = Path(output_dir)
-    manifest = json.loads((root / "raw/run_info.json").read_text(encoding="utf-8"))
-    extended = manifest.get("extended_sweep", False)
-    experiment = "load_sweep" if extended else "server_sweep"
-    figures = [plot_experiment(experiment, root, filename="compare_models.png")]
-    if extended:
-        figures.append(plot_experiment("server_sweep", root, filename="worker_sweep.png"))
+    figures = [
+        plot_experiment("load_sweep", root, filename="compare_models.png"),
+        plot_experiment("server_sweep", root, filename="worker_sweep.png"),
+    ]
     rows = read_sweep(root, "load_sweep")
-    figures.append(plot_model_group(root, rows, "analytical", "poisson"))
-    for model in cfg.ARRIVAL_MODELS:
-        figures.append(plot_model_group(root, rows, "simulation", model))
-    figures.append(plot_model_group(root, rows, "validate", "poisson"))
+    for kind in ("analytical", "simulation", "validate"):
+        for model in cfg.ARRIVAL_MODELS:
+            figures.append(plot_model_group(root, rows, kind, model))
     return figures
 
 
-def generate_animation(output_dir, model, *, servers=cfg.LOAD_SERVERS, rho=config.DEMO_RHO,
+def generate_animation(output_dir, model, *, servers=config.DEMO_SERVERS, rho=config.DEMO_RHO,
                        arrivals=config.DEMO_ARRIVALS, run=config.DEMO_RUN, seed=cfg.DEFAULT_SEED):
     """Create one short XML replay, independently of the measured experiment."""
     point = cfg.Scenario("animation_demo", "load_sweep", servers,
@@ -265,7 +256,7 @@ def main():
     """Generate the selected replay and open NetAnim unless requested otherwise."""
     parser = argparse.ArgumentParser(description="Small M/M/c or D/M/c demo for NetAnim")
     parser.add_argument("--arrival-model", choices=cfg.ARRIVAL_MODELS, default="poisson")
-    parser.add_argument("--servers", type=int, default=cfg.LOAD_SERVERS)
+    parser.add_argument("--servers", type=int, default=config.DEMO_SERVERS)
     parser.add_argument("--rho", type=float, default=config.DEMO_RHO)
     parser.add_argument("--arrivals", type=int, default=config.DEMO_ARRIVALS)
     parser.add_argument("--run", type=int, default=config.DEMO_RUN)
