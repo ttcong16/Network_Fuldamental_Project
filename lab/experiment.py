@@ -19,13 +19,24 @@ from config import (
 
 from .build import NS3_VERSION, ns3_binary
 
+# Columns that identify a configuration; every result file starts with them.
 META_COLUMNS = (
     "point_id", "experiment", "arrival_model", "servers", "lambda_per_minute", "mu_per_minute", "rho",
 )
 
 
 def validate_rates(arrival_rate, service_rate, servers, *, allow_zero=False):
-    """Check both rates in the same units and require lambda < c * mu."""
+    """Check both rates in the same units and require lambda < c * mu.
+
+    Args:
+        arrival_rate: lambda (any unit, but the same as service_rate).
+        service_rate: mu of one worker.
+        servers: number of workers c, a positive integer.
+        allow_zero: accept lambda = 0 (valid for the formulas, not for a simulation).
+
+    Raises:
+        ValueError: with the offending values when a check fails.
+    """
     if isinstance(servers, bool) or not isinstance(servers, int) or servers < 1:
         raise ValueError("servers must be a positive integer")
     if not math.isfinite(service_rate) or service_rate <= 0:
@@ -34,13 +45,24 @@ def validate_rates(arrival_rate, service_rate, servers, *, allow_zero=False):
         raise ValueError("arrival rate must be finite and nonnegative")
     if arrival_rate == 0 and not allow_zero:
         raise ValueError("simulation requires a positive arrival rate")
+    # Without lambda < c mu the queue grows without bound and has no steady state.
     if arrival_rate >= servers * service_rate:
-        raise ValueError("steady-state comparison requires rho < 1")
+        raise ValueError(f"steady-state comparison requires rho = lambda/(c mu) < 1, got lambda = {arrival_rate:g}, "
+                         f"c = {servers}, mu = {service_rate:g} (rho = {arrival_rate / (servers * service_rate):.3f})")
 
 
 @dataclass(frozen=True)
 class Scenario:
-    """One point of a sweep, expressed in requests per minute."""
+    """One point of a sweep, expressed in requests per minute.
+
+    Attributes:
+        point_id: unique name such as "load_c4_r750_poisson"; it also fixes the seeds.
+        experiment: "load_sweep" or "server_sweep".
+        servers: number of workers c.
+        lambda_per_minute: total arrival rate lambda.
+        mu_per_minute: service rate mu of one worker.
+        arrival_model: "poisson" (M/M/c) or "constant" (D/M/c).
+    """
 
     point_id: str
     experiment: str
@@ -51,7 +73,13 @@ class Scenario:
 
     def __post_init__(self):
         """Reject invalid points before building or running ns-3."""
-        validate_rates(self.lambda_per_minute, self.mu_per_minute, self.servers)
+        try:
+            validate_rates(self.lambda_per_minute, self.mu_per_minute, self.servers)
+        except ValueError as error:
+            # Tell the user which config.py list produced the unstable point.
+            hint = {"load_sweep": "RHO_VALUES must stay below 1",
+                    "server_sweep": "each SERVER_VALUES entry must exceed lambda/mu"}.get(self.experiment, "")
+            raise ValueError(f"{self.point_id}: {error}" + (f". In config.py, {hint}." if hint else "")) from None
         if self.arrival_model not in ARRIVAL_MODELS:
             raise ValueError("arrival_model must be poisson or constant")
 
@@ -77,7 +105,14 @@ class Scenario:
 
 @dataclass(frozen=True)
 class SimulationSettings:
-    """Control the measured arrival cohort and independent ns-3 replications."""
+    """Control the measured arrival cohort and independent ns-3 replications.
+
+    Attributes:
+        warmup_arrivals: requests discarded at the start of each run.
+        measurement_arrivals: requests measured after the warmup.
+        replications: independent runs per configuration (at least 2 for a CI).
+        seed: ns-3 base seed shared by all runs.
+    """
 
     warmup_arrivals: int = DEFAULT_WARMUP
     measurement_arrivals: int = DEFAULT_ARRIVALS
@@ -103,12 +138,21 @@ class SimulationSettings:
 
 
 def scenarios():
-    """Create matched Poisson and deterministic points for both sweeps."""
+    """Create matched Poisson and deterministic points for both sweeps.
+
+    The load sweep crosses LOAD_SERVER_VALUES with RHO_VALUES (lambda = rho c mu).
+    The server sweep keeps lambda = FIXED_ARRIVAL_RATE_PER_MINUTE and varies c over
+    SERVER_VALUES. Both sweeps are built once for each arrival model.
+
+    Returns:
+        A list of Scenario objects, Poisson points first, then constant points.
+    """
     load_servers = sorted(set(LOAD_SERVER_VALUES))
     loads = sorted(set(RHO_VALUES))
 
     points = []
     for model in ARRIVAL_MODELS:
+        # Load sweep: the same rho grid for every number of workers.
         for c in load_servers:
             for rho in loads:
                 arrival_rate = rho * c * SERVICE_RATE_PER_MINUTE
@@ -116,6 +160,7 @@ def scenarios():
                     f"load_c{c}_r{round(rho * 1000):03d}_{model}", "load_sweep",
                     c, arrival_rate, SERVICE_RATE_PER_MINUTE, model,
                 ))
+        # Server sweep: fixed demand, more and more workers.
         for c in SERVER_VALUES:
             points.append(Scenario(
                 f"servers_c{c}_{model}", "server_sweep", c,
@@ -127,7 +172,11 @@ def scenarios():
 
 
 def ensure_dirs(output_dir=OUTPUT_DIR):
-    """Create subdirectories for model tables, figures and trace files."""
+    """Create subdirectories for model tables, figures and trace files.
+
+    Returns:
+        The result directory as a Path.
+    """
     root = Path(output_dir)
     for folder in ("analytical", "simulation", "figures", "raw", "animation"):
         (root / folder).mkdir(parents=True, exist_ok=True)
@@ -135,7 +184,12 @@ def ensure_dirs(output_dir=OUTPUT_DIR):
 
 
 def save_rows(path, rows):
-    """Write a CSV with the column order of the first result row."""
+    """Write a CSV with the column order of the first result row.
+
+    Args:
+        path: destination file; missing parent folders are created.
+        rows: iterable of dicts that share the same keys.
+    """
     rows = list(rows)
     if not rows:
         raise ValueError(f"refusing to write an empty result table: {path}")
@@ -148,7 +202,11 @@ def save_rows(path, rows):
 
 
 def load_rows(path):
-    """Read a saved CSV and report missing or empty files."""
+    """Read a saved CSV and report missing or empty files.
+
+    Returns:
+        A list of dicts with string values (callers convert the numbers).
+    """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"{path} does not exist; run the calculation/simulation first")
@@ -160,7 +218,12 @@ def load_rows(path):
 
 
 def make_seed(point_id, replication, base_seed=DEFAULT_SEED):
-    """Map a scenario and repetition to a reproducible ns-3 run number."""
+    """Map a scenario and repetition to a reproducible ns-3 run number.
+
+    The number depends only on (base_seed, point_id, replication), never on the order
+    of the grid, so adding a configuration leaves every other result unchanged.
+    """
+    # Hash the three keys, then fold the 64-bit digest into 1..2**51 - 1:
     # ns-3 uses run numbers below 2**51 to select RNG substreams.
     payload = f"{base_seed}:{point_id}:{replication}".encode("utf-8")
     return int.from_bytes(blake2b(payload, digest_size=8).digest(), "big") % ((1 << 51) - 1) + 1
@@ -168,9 +231,25 @@ def make_seed(point_id, replication, base_seed=DEFAULT_SEED):
 
 def simulate_once(point, seed, settings=None, *, binary=None, trace_file=None,
                   queue_trace=None, animation_file=None):
-    """Run the C++ target once and convert its single CSV row to Python values."""
+    """Run the C++ target once and convert its single CSV row to Python values.
+
+    Args:
+        point: the Scenario to simulate.
+        seed: ns-3 run number, normally from make_seed.
+        settings: sample sizes and base seed (full-run defaults if omitted).
+        binary: path of the compiled simulator; built on demand if omitted.
+        trace_file, queue_trace, animation_file: optional per-request trace,
+            queue-length trace and NetAnim XML written by the C++ program.
+
+    Returns:
+        A dict with the run settings followed by every column printed by ns-3.
+
+    Raises:
+        RuntimeError: if ns-3 fails or prints an unexpected result.
+    """
     settings = settings or SimulationSettings()
     binary = Path(binary) if binary else ns3_binary()
+    # Rates are passed per second, with full float precision.
     command = [
         str(binary),
         f"--arrivalModel={point.arrival_model}",
@@ -190,6 +269,7 @@ def simulate_once(point, seed, settings=None, *, binary=None, trace_file=None,
         command.append(f"--queueTrace={Path(queue_trace).resolve()}")
     if animation_file is not None:
         command.append(f"--animationFile={Path(animation_file).resolve()}")
+    # The program prints a CSV header and one data row on stdout.
     completed = subprocess.run(command, capture_output=True, text=True)
     if completed.returncode:
         detail = completed.stderr.strip() or completed.stdout.strip()
@@ -197,12 +277,14 @@ def simulate_once(point, seed, settings=None, *, binary=None, trace_file=None,
     rows = list(csv.DictReader(io.StringIO(completed.stdout)))
     if len(rows) != 1:
         raise RuntimeError("ns-3 must return exactly one CSV result row")
+    # Convert each column: counters to int, labels stay str, the rest to float.
     integers = {"arrivals", "generated_arrivals", "network_sent", "network_received",
                 "waited_arrivals", "cohort_completed", "departures_in_window",
                 "number_at_start", "number_at_end", "flow_residual"}
     strings = {"engine", "ns3_version", "arrival_model"}
     result = {k: v if k in strings else int(v) if k in integers else float(v)
               for k, v in rows[0].items()}
+    # Guard against running a stale or foreign binary.
     if result["engine"] != "ns-3" or result["ns3_version"] != NS3_VERSION:
         raise RuntimeError("Unexpected simulator provenance")
     if result["arrival_model"] != point.arrival_model:
@@ -212,13 +294,26 @@ def simulate_once(point, seed, settings=None, *, binary=None, trace_file=None,
 
 
 def summarize_replications(point, runs):
-    """Pointwise Student-t 95% CIs; each independent run is one sample."""
+    """Pointwise Student-t 95% CIs; each independent run is one sample.
+
+    For R runs with mean x and standard deviation s: SE = s / sqrt(R) and
+    CI = x +- t(0.975, R - 1) SE (report equations (3.5)-(3.6)).
+
+    Args:
+        point: the Scenario the runs belong to.
+        runs: the per-run dicts returned by simulate_once.
+
+    Returns:
+        One row with mean, _std, _se, _ci95_low and _ci95_high for every metric,
+        plus totals of measured and waiting requests.
+    """
     from scipy.stats import t as student_t
 
     n = len(runs)
     critical = float(student_t.ppf(.975, n - 1))
     row = {**point.metadata(), "replications": n, "engine": "ns-3", "ns3_version": NS3_VERSION,
            **{k: runs[0][k] for k in ("base_seed", "warmup_arrivals", "measurement_arrivals")}}
+    # One set of columns per metric: mean, std, SE and the two CI bounds.
     for metric in METRICS:
         values = [r[metric] for r in runs]
         mean, std = statistics.mean(values), statistics.stdev(values)

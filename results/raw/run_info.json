@@ -3,14 +3,14 @@
   "ns3_version": "3.41",
   "ns3_source_url": "https://codeload.github.com/nsnam/ns-3-dev-git/tar.gz/refs/tags/ns-3.41",
   "ns3_archive_sha256": "d76b054abf95248e6bf0db69dc7af8739cc43d9ab73b35a7b066df02e7e5f967",
-  "simulation_source_sha256": "63411d3696532bbf2e1a9ef7e954cfd62a11ebd8391c18eda7f08c2f84cf8723",
+  "simulation_source_sha256": "a70b2e136bd9517ebed0f95b74dbff974c2b4920613b23d651110d0b83b5987c",
   "topology": "poisson/constant UDP source -> 1Gbps/1us point-to-point -> shared FIFO + c workers",
   "measurement_location": "server application; excludes link/IP/UDP delay",
   "theory": {
     "poisson": "Erlang C (Lecture 3, slides 44-50)",
     "constant": "GI/M/c arrival-epoch Markov chain (Kulkarni 2nd ed., Sec. 7.6.2), tail < 1e-15"
   },
-  "generated_at_utc": "2026-12-19T18:58:10.345660+00:00",
+  "generated_at_utc": "2026-12-20T06:09:19.070684+00:00",
   "python": "3.13.13",
   "packages": {
     "numpy": "2.5.5",

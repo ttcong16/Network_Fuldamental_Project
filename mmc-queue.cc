@@ -1,5 +1,11 @@
 // ns-3.41. Run mmc-queue from scratch through the ns-3 runner.
 // A UDP source feeds one shared application FIFO served by c parallel workers.
+//
+// One execution = one independent replication of one configuration:
+//   client node --(UDP over a point-to-point link)--> server node
+//   RequestSource sends warmup + measured requests (Poisson or evenly spaced),
+//   QueueServer queues them in one FIFO and serves them with c workers (exp(mu)).
+// At the end, main() prints a CSV header and exactly one data row for Python.
 #include "ns3/core-module.h"
 #include "ns3/internet-module.h"
 #include "ns3/network-module.h"
@@ -17,13 +23,17 @@
 
 using namespace ns3;
 
-static constexpr int REQUEST_BYTES = 64;
-static constexpr uint16_t SERVER_PORT = 9000;
+static constexpr int REQUEST_BYTES = 64;        // payload of one request packet
+static constexpr uint16_t SERVER_PORT = 9000;   // UDP port of the queue server
 
+// Client application: generates the arrival process.
+// "poisson" draws exponential gaps (M), "constant" uses a fixed gap 1/lambda (D).
 class RequestSource : public Application
 {
   public:
     // Use the same mean interarrival time for both source models.
+    //   destination: server address and port; lambda: arrivals per second;
+    //   total: warmup + measured requests to send; arrivalModel: "poisson" or "constant".
     void Setup(Address destination, double lambda, uint32_t total, const std::string& arrivalModel)
     {
         m_destination = destination;
@@ -66,21 +76,26 @@ class RequestSource : public Application
         packet->AddPacketTag(timestamp);
         NS_ABORT_MSG_IF(m_socket->Send(packet) != REQUEST_BYTES, "UDP send failed");
         ++m_sent;
-        if (m_sent < m_total)
+        if (m_sent < m_total) // stop after exactly warmup + measured requests
         {
             Simulator::Schedule(NextInterval(), &RequestSource::Send, this);
         }
     }
 
     Ptr<Socket> m_socket;
-    Ptr<ExponentialRandomVariable> m_interarrival;
+    Ptr<ExponentialRandomVariable> m_interarrival; // gaps for the Poisson source
     Address m_destination;
-    uint32_t m_total = 0;
-    uint32_t m_sent = 0;
+    uint32_t m_total = 0;  // requests to send
+    uint32_t m_sent = 0;   // requests sent so far
     std::string m_arrivalModel;
-    Time m_fixedInterval;
+    Time m_fixedInterval;  // 1/lambda for the constant source
 };
 
+// Server application: one shared FIFO in front of c identical workers.
+// It measures the requests that arrive after the warmup (the measured cohort):
+//   - per request: waiting time, response time and service time;
+//   - over time: queue length and busy workers, integrated as in (3.1)-(3.3)
+//     between the last warmup arrival and the last measured arrival.
 class QueueServer : public Application
 {
   public:
@@ -95,13 +110,15 @@ class QueueServer : public Application
     }
 
     // Configure c workers, exponential service and optional CSV tracing.
+    //   workers: c; mu: service rate per worker per second;
+    //   warmup / measured: request counts; traceFile / queueTrace: optional CSV paths ("" = off).
     void Setup(uint32_t workers, double mu, uint32_t warmup, uint32_t measured,
                const std::string& traceFile, const std::string& queueTrace)
     {
         m_workers = workers;
         m_warmup = warmup;
         m_measured = measured;
-        m_started = warmup == 0;
+        m_started = warmup == 0; // with no warmup, measurement starts at time 0
         m_service = CreateObject<ExponentialRandomVariable>();
         m_service->SetAttribute("Mean", DoubleValue(1.0 / mu));
         m_service->SetStream(1); // Keep service samples independent of the source.
@@ -120,20 +137,26 @@ class QueueServer : public Application
     }
 
     // Check all request counts and emit the single CSV row read by Python.
+    //   sent: packets sent by the client; model: arrival model name for the output.
     void PrintResult(uint32_t sent, const std::string& model) const
     {
+        // Conservation over the window, equation (3.4): A - D = N_end - N_start.
         const double duration = m_end - m_start;
         const int64_t flowResidual = int64_t(m_measured) - m_windowDepartures - (m_nEnd - m_nStart);
         NS_ABORT_MSG_IF(m_received != sent || sent != m_warmup + m_measured,
                         "Network lost requests: sent=" << sent << " received=" << m_received);
         NS_ABORT_MSG_IF(!m_finished || m_completed != m_measured || m_busy || !m_queue.empty()
                         || flowResidual != 0 || duration <= 0, "Invalid cohort or conservation");
+
+        // Time averages over the window W and per-request averages over the cohort.
         const double averageQueue = m_areaQueue / duration;
         const double averageBusy = m_areaBusy / duration;
         const double averageResponse = m_sumResponse / m_measured;
         const double throughput = m_windowDepartures / duration;
+        // Little's law check N = lambda T; reported, not enforced.
         const double littleResidual = averageQueue + averageBusy - throughput * averageResponse;
 
+        // Column order must match what lab/experiment.py simulate_once expects.
         std::cout << "engine,ns3_version,arrival_model,wait_prob,avg_queue,avg_wait_s,avg_response_s,"
             "avg_system,utilization,throughput_rps,avg_service_s,arrivals,generated_arrivals,"
             "network_sent,network_received,max_network_delay_s,waited_arrivals,cohort_completed,"
@@ -149,13 +172,14 @@ class QueueServer : public Application
     }
 
   private:
+    // One request inside the server.
     struct Job
     {
-        uint32_t id;
-        Time arrival;
-        Time start;
-        Time service;
-        bool measured;
+        uint32_t id;     // 1-based arrival order at the server
+        Time arrival;    // time the packet reached the server
+        Time start;      // time a worker started serving it
+        Time service;    // sampled service time
+        bool measured;   // true after the warmup (part of the measured cohort)
     };
 
     // Accept requests on the server port and install the socket callback.
@@ -168,6 +192,7 @@ class QueueServer : public Application
     }
 
     // Integrate the previous queue length and busy count up to this event.
+    // The state is constant between events, so each step adds value * elapsed time.
     void Integrate()
     {
         const double now = Simulator::Now().GetSeconds();
@@ -189,11 +214,12 @@ class QueueServer : public Application
             NS_ABORT_MSG_IF(!packet->PeekPacketTag(timestamp), "Missing source timestamp");
             m_maxNetworkDelay = std::max(m_maxNetworkDelay,
                 (Simulator::Now() - timestamp.GetTimestamp()).GetSeconds());
-            Integrate();
+            Integrate(); // close the interval that ends at this arrival
             ++m_received;
             NS_ABORT_MSG_IF(m_received > m_warmup + m_measured, "Too many requests");
             const bool measured = m_received > m_warmup;
             Job job{m_received, Simulator::Now(), Time(), Seconds(m_service->GetValue()), measured};
+            // A free worker serves the request at once; otherwise it waits at the back.
             if (m_busy < m_workers)
             {
                 StartJob(job);
@@ -215,7 +241,7 @@ class QueueServer : public Application
     void UpdateMeasurementWindow()
     {
         const double now = Simulator::Now().GetSeconds();
-        if (!m_started && m_received == m_warmup)
+        if (!m_started && m_received == m_warmup) // last warmup arrival: window opens
         {
             m_started = true;
             m_start = now;
@@ -241,7 +267,7 @@ class QueueServer : public Application
     // Record the completed job and give the freed worker the oldest waiting job.
     void Complete(Job job)
     {
-        Integrate();
+        Integrate(); // close the interval that ends at this completion
         --m_busy;
         if (m_started && !m_finished)
         {
@@ -259,6 +285,7 @@ class QueueServer : public Application
             m_trace << job.id << ',' << job.measured << ',' << job.arrival.GetSeconds() << ','
                     << job.start.GetSeconds() << ',' << Simulator::Now().GetSeconds() << '\n';
         }
+        // FIFO: the freed worker takes the request at the head of the queue.
         if (!m_queue.empty())
         {
             Job next = m_queue.front();
@@ -279,6 +306,7 @@ class QueueServer : public Application
         {
             return;
         }
+        // NetAnim: counters, label, and red when all workers are busy.
         const uint32_t node = GetNode()->GetId();
         m_animation->UpdateNodeCounter(m_queueCounter, node, m_queue.size());
         m_animation->UpdateNodeCounter(m_busyCounter, node, m_busy);
@@ -307,6 +335,7 @@ class QueueServer : public Application
     bool m_started = false, m_finished = false;
     double m_start = 0, m_end = 0, m_last = 0;
     double m_maxNetworkDelay = 0;
+    // Areas under the queue-length and busy-worker curves, and per-request sums.
     double m_areaQueue = 0, m_areaBusy = 0, m_sumWait = 0, m_sumResponse = 0, m_sumService = 0;
 };
 
@@ -325,6 +354,7 @@ int main(int argc, char* argv[])
     std::string linkDelay = "1us";
     std::string arrivalModel = "poisson", traceFile, queueTrace, pcapPrefix, animationFile;
 
+    // Python passes every value below; see simulate_once in lab/experiment.py.
     CommandLine cmd(__FILE__);
     cmd.AddValue("servers", "Parallel worker slots in one server node", servers);
     cmd.AddValue("lambda", "Total arrival rate per second", lambda);
@@ -341,11 +371,13 @@ int main(int argc, char* argv[])
     cmd.AddValue("pcapPrefix", "Optional prefix for link packet captures", pcapPrefix);
     cmd.AddValue("animationFile", "Optional XML trace to open in NetAnim", animationFile);
     cmd.Parse(argc, argv);
+    // Reject unstable (lambda >= c mu) or out-of-range parameters before simulating.
     NS_ABORT_MSG_IF(arrivalModel != "poisson" && arrivalModel != "constant", "Use poisson or constant");
     NS_ABORT_MSG_IF(!servers || !arrivals || !std::isfinite(lambda) || !std::isfinite(mu)
                     || lambda <= 0 || mu <= 0 || lambda >= servers * mu || !baseSeed || baseSeed >= 4294944443u
                     || uint64_t(warmup) + arrivals >= (uint64_t(1) << 32)
                     || !run || run >= (uint64_t(1) << 51), "Invalid stable queue parameters");
+    // Same base seed for all runs; the run number selects an independent substream.
     RngSeedManager::SetSeed(baseSeed);
     RngSeedManager::SetRun(run);
 
@@ -378,6 +410,7 @@ int main(int argc, char* argv[])
         link.EnablePcapAll(pcapPrefix);
     }
 
+    // Optional NetAnim replay (used only by the short demo runs).
     std::unique_ptr<AnimationInterface> animation;
     if (!animationFile.empty())
     {
@@ -392,6 +425,7 @@ int main(int argc, char* argv[])
         server->SetAnimation(animation.get());
     }
 
+    // Run until no events remain: all requests are sent, served and the queue is empty.
     Simulator::Run();
     server->PrintResult(source->GetSentCount(), arrivalModel);
     Simulator::Destroy();

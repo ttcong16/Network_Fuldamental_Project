@@ -33,7 +33,7 @@ Ví dụ, đổi `SERVICE_RATE_PER_MINUTE` từ `40.0` thành `50.0` và đặt 
 python main.py
 ```
 
-Với `QUICK_RUN = True`, mỗi lượt đo 1.000 yêu cầu sau 100 lượt khởi động và mỗi cấu hình lặp 3 lần. Kết quả được ghi vào `/tmp/csktm-ns3-demo` trên máy này. Đặt `QUICK_RUN = False` để chạy đầy đủ lại theo cấu hình trong file. Khi chỉnh thuật toán trong `mmc-queue.cc`, lưu file C++ rồi chạy cùng lệnh để chương trình tự biên dịch và mô phỏng.
+Với `QUICK_RUN = True`, mỗi lượt đo 1.000 yêu cầu sau 100 lượt khởi động và mỗi cấu hình lặp 3 lần. Kết quả được ghi vào `/tmp/csktm-ns3-demo` trên máy này. Lần chạy nhanh mất khoảng 15 giây. Đặt `QUICK_RUN = False` để chạy đầy đủ lại theo cấu hình trong file, mất khoảng 3 phút. Lần chạy đầy đủ ghi đè `results/`, tức các số liệu trong Report.docx. Muốn khôi phục, trả các giá trị về như cũ rồi chạy lại: seed cố định nên các tệp được tạo lại y hệt. Nếu có điểm vi phạm λ < cμ, chương trình dừng và báo tên điểm cùng biến cần sửa. Khi chỉnh thuật toán trong `mmc-queue.cc`, lưu file C++ rồi chạy cùng lệnh để chương trình tự biên dịch và mô phỏng.
 
 ## Trình tự báo cáo
 
