@@ -4,7 +4,7 @@ Rates in the experiment grid are per minute. ns-3 and Erlang C use seconds.
 """
 
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import blake2b
 import io
 import math
@@ -12,17 +12,23 @@ from pathlib import Path
 import statistics
 import subprocess
 from config import (
-    ARRIVAL_MODELS, DEFAULT_ARRIVALS, DEFAULT_REPLICATIONS, DEFAULT_SEED, DEFAULT_WARMUP,
+    QUEUE_MODELS, REQUEST_BYTES, DEFAULT_ARRIVALS, DEFAULT_REPLICATIONS, DEFAULT_SEED, DEFAULT_WARMUP,
     EXPERIMENTS, FIXED_ARRIVAL_RATE_PER_MINUTE, LINK_DATA_RATE, LINK_DELAY, LOAD_SERVER_VALUES,
     METRICS, OUTPUT_DIR, PRIMARY_METRICS, RHO_VALUES, SERVER_VALUES, SERVICE_RATE_PER_MINUTE,
+    SERVER_COUNT_EXPERIMENT, TRAFFIC_INTENSITY_EXPERIMENT,
 )
 
 from .build import NS3_VERSION, ns3_binary
 
 # Columns that identify a configuration; every result file starts with them.
 META_COLUMNS = (
-    "point_id", "experiment", "arrival_model", "servers", "lambda_per_minute", "mu_per_minute", "rho",
+    "point_id", "experiment", "model", "arrival_model", "service_model", "servers", "lambda_per_minute", "mu_per_minute", "rho",
 )
+
+
+def throughput_mbps(requests_per_second):
+    """Count only the UDP payload of requests completed by the workers."""
+    return requests_per_second * REQUEST_BYTES * 8 / 1_000_000
 
 
 def validate_rates(arrival_rate, service_rate, servers, *, allow_zero=False):
@@ -53,15 +59,16 @@ def validate_rates(arrival_rate, service_rate, servers, *, allow_zero=False):
 
 @dataclass(frozen=True)
 class Scenario:
-    """One point of a sweep, expressed in requests per minute.
+    """One experiment setting. Arrival and service rates are in requests per minute.
 
     Attributes:
         point_id: unique name such as "load_c4_r750_poisson"; it also fixes the seeds.
-        experiment: "load_sweep" or "server_sweep".
+        experiment: the traffic-intensity or server-count experiment identifier.
         servers: number of workers c.
         lambda_per_minute: total arrival rate lambda.
         mu_per_minute: service rate mu of one worker.
-        arrival_model: "poisson" (M/M/c) or "constant" (D/M/c).
+        arrival_model: "poisson" or "constant".
+        service_model: "exponential" or "deterministic" (fixed duration 1/mu).
     """
 
     point_id: str
@@ -70,6 +77,7 @@ class Scenario:
     lambda_per_minute: float
     mu_per_minute: float = SERVICE_RATE_PER_MINUTE
     arrival_model: str = "poisson"
+    service_model: str = "exponential"
 
     def __post_init__(self):
         """Reject invalid points before building or running ns-3."""
@@ -77,11 +85,16 @@ class Scenario:
             validate_rates(self.lambda_per_minute, self.mu_per_minute, self.servers)
         except ValueError as error:
             # Tell the user which config.py list produced the unstable point.
-            hint = {"load_sweep": "RHO_VALUES must stay below 1",
-                    "server_sweep": "each SERVER_VALUES entry must exceed lambda/mu"}.get(self.experiment, "")
+            hint = {TRAFFIC_INTENSITY_EXPERIMENT: "RHO_VALUES must stay below 1",
+                    SERVER_COUNT_EXPERIMENT: "each SERVER_VALUES entry must exceed lambda/mu"}.get(self.experiment, "")
             raise ValueError(f"{self.point_id}: {error}" + (f". In config.py, {hint}." if hint else "")) from None
-        if self.arrival_model not in ARRIVAL_MODELS:
-            raise ValueError("arrival_model must be poisson or constant")
+        if (self.arrival_model, self.service_model) not in QUEUE_MODELS.values():
+            raise ValueError("Choose M/M/c, D/M/c or M/D/c")
+
+    @property
+    def model(self):
+        """M/M/c and M/D/c share the same arrival process."""
+        return "mdc" if self.service_model == "deterministic" else self.arrival_model
 
     @property
     def arrival_rate(self):
@@ -110,18 +123,18 @@ class SimulationSettings:
     Attributes:
         warmup_arrivals: requests discarded at the start of each run.
         measurement_arrivals: requests measured after the warmup.
-        replications: independent runs per configuration (at least 2 for a CI).
+        replications: one count for all models or a dict of counts by model.
         seed: ns-3 base seed shared by all runs.
     """
 
     warmup_arrivals: int = DEFAULT_WARMUP
     measurement_arrivals: int = DEFAULT_ARRIVALS
-    replications: int = DEFAULT_REPLICATIONS
+    replications: int | dict[str, int] = field(default_factory=DEFAULT_REPLICATIONS.copy)
     seed: int = DEFAULT_SEED
 
     def __post_init__(self):
         """Check the sample counts and the seed range accepted by ns-3."""
-        for name in self.__dataclass_fields__:
+        for name in ("warmup_arrivals", "measurement_arrivals", "seed"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int):
                 raise ValueError(f"{name} must be an integer")
@@ -129,42 +142,53 @@ class SimulationSettings:
             raise ValueError("warmup_arrivals must be nonnegative")
         if self.measurement_arrivals <= 0:
             raise ValueError("measurement_arrivals must be positive")
-        if self.replications < 2:
-            raise ValueError("at least two independent replications are needed for a CI")
+        if isinstance(self.replications, dict):
+            if self.replications.keys() != QUEUE_MODELS.keys():
+                raise ValueError("replications must specify all three model IDs")
+            counts = self.replications.values()
+        else:
+            counts = (self.replications,)
+        if any(isinstance(n, bool) or not isinstance(n, int) or n < 2 for n in counts):
+            raise ValueError("replications must be integers of at least 2 per model")
         if not 0 < self.seed < 4_294_944_443:
             raise ValueError("ns-3 MRG32k3a base seed must be in 1..4294944442")
         if self.warmup_arrivals + self.measurement_arrivals >= 2**32:
             raise ValueError("ns-3 request counters must fit in uint32")
 
+    def replication_count(self, model):
+        """Return the number of runs for one configuration of this model."""
+        if isinstance(self.replications, dict):
+            return self.replications[model]
+        return self.replications
+
 
 def scenarios():
-    """Create matched Poisson and deterministic points for both sweeps.
+    """Create matched settings for both experiments and all three models.
 
-    The load sweep crosses LOAD_SERVER_VALUES with RHO_VALUES (lambda = rho c mu).
-    The server sweep keeps lambda = FIXED_ARRIVAL_RATE_PER_MINUTE and varies c over
-    SERVER_VALUES. Both sweeps are built once for each arrival model.
+    The traffic-intensity experiment varies rho for each c, with lambda = rho c mu.
+    The server-count experiment varies c at a fixed arrival rate.
 
     Returns:
-        A list of Scenario objects, Poisson points first, then constant points.
+        A list of Scenario objects, grouped by queue model.
     """
     load_servers = sorted(set(LOAD_SERVER_VALUES))
     loads = sorted(set(RHO_VALUES))
 
     points = []
-    for model in ARRIVAL_MODELS:
-        # Load sweep: the same rho grid for every number of workers.
+    for model, (arrival, service) in QUEUE_MODELS.items():
+        # Test the same traffic intensities for each number of servers.
         for c in load_servers:
             for rho in loads:
                 arrival_rate = rho * c * SERVICE_RATE_PER_MINUTE
                 points.append(Scenario(
-                    f"load_c{c}_r{round(rho * 1000):03d}_{model}", "load_sweep",
-                    c, arrival_rate, SERVICE_RATE_PER_MINUTE, model,
+                    f"load_c{c}_r{round(rho * 1000):03d}_{model}", TRAFFIC_INTENSITY_EXPERIMENT,
+                    c, arrival_rate, SERVICE_RATE_PER_MINUTE, arrival, service,
                 ))
-        # Server sweep: fixed demand, more and more workers.
+        # Test different numbers of servers at the fixed arrival rate.
         for c in SERVER_VALUES:
             points.append(Scenario(
-                f"servers_c{c}_{model}", "server_sweep", c,
-                FIXED_ARRIVAL_RATE_PER_MINUTE, SERVICE_RATE_PER_MINUTE, model,
+                f"servers_c{c}_{model}", SERVER_COUNT_EXPERIMENT, c,
+                FIXED_ARRIVAL_RATE_PER_MINUTE, SERVICE_RATE_PER_MINUTE, arrival, service,
             ))
     if len({p.point_id for p in points}) != len(points):
         raise ValueError("duplicate point IDs in configuration")
@@ -253,6 +277,8 @@ def simulate_once(point, seed, settings=None, *, binary=None, trace_file=None,
     command = [
         str(binary),
         f"--arrivalModel={point.arrival_model}",
+        f"--serviceModel={point.service_model}",
+        f"--requestBytes={REQUEST_BYTES}",
         f"--servers={point.servers}",
         f"--lambda={point.arrival_rate:.17g}",
         f"--mu={point.service_rate:.17g}",
@@ -281,7 +307,7 @@ def simulate_once(point, seed, settings=None, *, binary=None, trace_file=None,
     integers = {"arrivals", "generated_arrivals", "network_sent", "network_received",
                 "waited_arrivals", "cohort_completed", "departures_in_window",
                 "number_at_start", "number_at_end", "flow_residual"}
-    strings = {"engine", "ns3_version", "arrival_model"}
+    strings = {"engine", "ns3_version", "arrival_model", "service_model"}
     result = {k: v if k in strings else int(v) if k in integers else float(v)
               for k, v in rows[0].items()}
     # Guard against running a stale or foreign binary.
@@ -289,6 +315,8 @@ def simulate_once(point, seed, settings=None, *, binary=None, trace_file=None,
         raise RuntimeError("Unexpected simulator provenance")
     if result["arrival_model"] != point.arrival_model:
         raise RuntimeError("ns-3 returned the wrong arrival model")
+    if result.get("service_model") != point.service_model:
+        raise RuntimeError("ns-3 returned the wrong service model")
     return {"base_seed": settings.seed, "warmup_arrivals": settings.warmup_arrivals,
             "measurement_arrivals": settings.measurement_arrivals, **result}
 

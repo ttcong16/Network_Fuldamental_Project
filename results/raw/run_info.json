@@ -3,14 +3,17 @@
   "ns3_version": "3.41",
   "ns3_source_url": "https://codeload.github.com/nsnam/ns-3-dev-git/tar.gz/refs/tags/ns-3.41",
   "ns3_archive_sha256": "d76b054abf95248e6bf0db69dc7af8739cc43d9ab73b35a7b066df02e7e5f967",
-  "simulation_source_sha256": "a70b2e136bd9517ebed0f95b74dbff974c2b4920613b23d651110d0b83b5987c",
+  "simulation_source_sha256": "a9a99d69f29abf7ba80abd2d446677678a2318b6145a30777b94446af53bacfa",
   "topology": "poisson/constant UDP source -> 1Gbps/1us point-to-point -> shared FIFO + c workers",
   "measurement_location": "server application; excludes link/IP/UDP delay",
+  "request_bytes": 64,
+  "throughput_mbps": "completed requests in measurement window * payload bytes * 8 / seconds / 1e6",
   "theory": {
     "poisson": "Erlang C (Lecture 3, slides 44-50)",
-    "constant": "GI/M/c arrival-epoch Markov chain (Kulkarni 2nd ed., Sec. 7.6.2), tail < 1e-15"
+    "constant": "GI/M/c arrival-epoch Markov chain (Kulkarni 2nd ed., Sec. 7.6.2), tail < 1e-15",
+    "mdc": "Fixed service interval Markov chain (van Leeuwaarden, Eq. 2.1), tail < 1e-15"
   },
-  "generated_at_utc": "2026-12-20T06:09:19.070684+00:00",
+  "generated_at_utc": "2026-12-22T17:53:55.339004+00:00",
   "python": "3.13.13",
   "packages": {
     "numpy": "2.5.5",
@@ -20,14 +23,26 @@
   "settings": {
     "warmup_arrivals": 5000,
     "measurement_arrivals": 100000,
-    "replications": 5,
-    "seed": 2026
+    "seed": 2026,
+    "replications_by_model": {
+      "poisson": [
+        5
+      ],
+      "constant": [
+        5
+      ],
+      "mdc": [
+        32
+      ]
+    }
   },
   "scenarios": [
     {
       "point_id": "load_c1_r200_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 8.0,
       "mu_per_minute": 40.0,
@@ -36,7 +51,9 @@
     {
       "point_id": "load_c1_r400_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 16.0,
       "mu_per_minute": 40.0,
@@ -45,7 +62,9 @@
     {
       "point_id": "load_c1_r500_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 20.0,
       "mu_per_minute": 40.0,
@@ -54,7 +73,9 @@
     {
       "point_id": "load_c1_r600_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 24.0,
       "mu_per_minute": 40.0,
@@ -63,7 +84,9 @@
     {
       "point_id": "load_c1_r750_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 30.0,
       "mu_per_minute": 40.0,
@@ -72,7 +95,9 @@
     {
       "point_id": "load_c1_r800_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 32.0,
       "mu_per_minute": 40.0,
@@ -81,7 +106,9 @@
     {
       "point_id": "load_c1_r900_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 36.0,
       "mu_per_minute": 40.0,
@@ -90,7 +117,9 @@
     {
       "point_id": "load_c1_r950_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 38.0,
       "mu_per_minute": 40.0,
@@ -99,7 +128,9 @@
     {
       "point_id": "load_c2_r200_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 16.0,
       "mu_per_minute": 40.0,
@@ -108,7 +139,9 @@
     {
       "point_id": "load_c2_r400_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 32.0,
       "mu_per_minute": 40.0,
@@ -117,7 +150,9 @@
     {
       "point_id": "load_c2_r500_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 40.0,
       "mu_per_minute": 40.0,
@@ -126,7 +161,9 @@
     {
       "point_id": "load_c2_r600_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 48.0,
       "mu_per_minute": 40.0,
@@ -135,7 +172,9 @@
     {
       "point_id": "load_c2_r750_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 60.0,
       "mu_per_minute": 40.0,
@@ -144,7 +183,9 @@
     {
       "point_id": "load_c2_r800_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 64.0,
       "mu_per_minute": 40.0,
@@ -153,7 +194,9 @@
     {
       "point_id": "load_c2_r900_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 72.0,
       "mu_per_minute": 40.0,
@@ -162,7 +205,9 @@
     {
       "point_id": "load_c2_r950_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 76.0,
       "mu_per_minute": 40.0,
@@ -171,7 +216,9 @@
     {
       "point_id": "load_c4_r200_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 32.0,
       "mu_per_minute": 40.0,
@@ -180,7 +227,9 @@
     {
       "point_id": "load_c4_r400_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 64.0,
       "mu_per_minute": 40.0,
@@ -189,7 +238,9 @@
     {
       "point_id": "load_c4_r500_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 80.0,
       "mu_per_minute": 40.0,
@@ -198,7 +249,9 @@
     {
       "point_id": "load_c4_r600_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 96.0,
       "mu_per_minute": 40.0,
@@ -207,7 +260,9 @@
     {
       "point_id": "load_c4_r750_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -216,7 +271,9 @@
     {
       "point_id": "load_c4_r800_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 128.0,
       "mu_per_minute": 40.0,
@@ -225,7 +282,9 @@
     {
       "point_id": "load_c4_r900_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 144.0,
       "mu_per_minute": 40.0,
@@ -234,7 +293,9 @@
     {
       "point_id": "load_c4_r950_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 152.0,
       "mu_per_minute": 40.0,
@@ -243,7 +304,9 @@
     {
       "point_id": "load_c6_r200_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 48.00000000000001,
       "mu_per_minute": 40.0,
@@ -252,7 +315,9 @@
     {
       "point_id": "load_c6_r400_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 96.00000000000001,
       "mu_per_minute": 40.0,
@@ -261,7 +326,9 @@
     {
       "point_id": "load_c6_r500_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -270,7 +337,9 @@
     {
       "point_id": "load_c6_r600_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 144.0,
       "mu_per_minute": 40.0,
@@ -279,7 +348,9 @@
     {
       "point_id": "load_c6_r750_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 180.0,
       "mu_per_minute": 40.0,
@@ -288,7 +359,9 @@
     {
       "point_id": "load_c6_r800_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 192.00000000000003,
       "mu_per_minute": 40.0,
@@ -297,7 +370,9 @@
     {
       "point_id": "load_c6_r900_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 216.0,
       "mu_per_minute": 40.0,
@@ -306,7 +381,9 @@
     {
       "point_id": "load_c6_r950_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 227.99999999999997,
       "mu_per_minute": 40.0,
@@ -315,7 +392,9 @@
     {
       "point_id": "load_c8_r200_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 64.0,
       "mu_per_minute": 40.0,
@@ -324,7 +403,9 @@
     {
       "point_id": "load_c8_r400_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 128.0,
       "mu_per_minute": 40.0,
@@ -333,7 +414,9 @@
     {
       "point_id": "load_c8_r500_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 160.0,
       "mu_per_minute": 40.0,
@@ -342,7 +425,9 @@
     {
       "point_id": "load_c8_r600_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 192.0,
       "mu_per_minute": 40.0,
@@ -351,7 +436,9 @@
     {
       "point_id": "load_c8_r750_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 240.0,
       "mu_per_minute": 40.0,
@@ -360,7 +447,9 @@
     {
       "point_id": "load_c8_r800_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 256.0,
       "mu_per_minute": 40.0,
@@ -369,7 +458,9 @@
     {
       "point_id": "load_c8_r900_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 288.0,
       "mu_per_minute": 40.0,
@@ -378,7 +469,9 @@
     {
       "point_id": "load_c8_r950_poisson",
       "experiment": "load_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 304.0,
       "mu_per_minute": 40.0,
@@ -387,7 +480,9 @@
     {
       "point_id": "servers_c4_poisson",
       "experiment": "server_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -396,7 +491,9 @@
     {
       "point_id": "servers_c5_poisson",
       "experiment": "server_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 5,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -405,7 +502,9 @@
     {
       "point_id": "servers_c6_poisson",
       "experiment": "server_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -414,7 +513,9 @@
     {
       "point_id": "servers_c7_poisson",
       "experiment": "server_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 7,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -423,7 +524,9 @@
     {
       "point_id": "servers_c8_poisson",
       "experiment": "server_sweep",
+      "model": "poisson",
       "arrival_model": "poisson",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -432,7 +535,9 @@
     {
       "point_id": "load_c1_r200_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 8.0,
       "mu_per_minute": 40.0,
@@ -441,7 +546,9 @@
     {
       "point_id": "load_c1_r400_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 16.0,
       "mu_per_minute": 40.0,
@@ -450,7 +557,9 @@
     {
       "point_id": "load_c1_r500_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 20.0,
       "mu_per_minute": 40.0,
@@ -459,7 +568,9 @@
     {
       "point_id": "load_c1_r600_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 24.0,
       "mu_per_minute": 40.0,
@@ -468,7 +579,9 @@
     {
       "point_id": "load_c1_r750_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 30.0,
       "mu_per_minute": 40.0,
@@ -477,7 +590,9 @@
     {
       "point_id": "load_c1_r800_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 32.0,
       "mu_per_minute": 40.0,
@@ -486,7 +601,9 @@
     {
       "point_id": "load_c1_r900_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 36.0,
       "mu_per_minute": 40.0,
@@ -495,7 +612,9 @@
     {
       "point_id": "load_c1_r950_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 1,
       "lambda_per_minute": 38.0,
       "mu_per_minute": 40.0,
@@ -504,7 +623,9 @@
     {
       "point_id": "load_c2_r200_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 16.0,
       "mu_per_minute": 40.0,
@@ -513,7 +634,9 @@
     {
       "point_id": "load_c2_r400_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 32.0,
       "mu_per_minute": 40.0,
@@ -522,7 +645,9 @@
     {
       "point_id": "load_c2_r500_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 40.0,
       "mu_per_minute": 40.0,
@@ -531,7 +656,9 @@
     {
       "point_id": "load_c2_r600_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 48.0,
       "mu_per_minute": 40.0,
@@ -540,7 +667,9 @@
     {
       "point_id": "load_c2_r750_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 60.0,
       "mu_per_minute": 40.0,
@@ -549,7 +678,9 @@
     {
       "point_id": "load_c2_r800_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 64.0,
       "mu_per_minute": 40.0,
@@ -558,7 +689,9 @@
     {
       "point_id": "load_c2_r900_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 72.0,
       "mu_per_minute": 40.0,
@@ -567,7 +700,9 @@
     {
       "point_id": "load_c2_r950_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 2,
       "lambda_per_minute": 76.0,
       "mu_per_minute": 40.0,
@@ -576,7 +711,9 @@
     {
       "point_id": "load_c4_r200_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 32.0,
       "mu_per_minute": 40.0,
@@ -585,7 +722,9 @@
     {
       "point_id": "load_c4_r400_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 64.0,
       "mu_per_minute": 40.0,
@@ -594,7 +733,9 @@
     {
       "point_id": "load_c4_r500_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 80.0,
       "mu_per_minute": 40.0,
@@ -603,7 +744,9 @@
     {
       "point_id": "load_c4_r600_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 96.0,
       "mu_per_minute": 40.0,
@@ -612,7 +755,9 @@
     {
       "point_id": "load_c4_r750_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -621,7 +766,9 @@
     {
       "point_id": "load_c4_r800_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 128.0,
       "mu_per_minute": 40.0,
@@ -630,7 +777,9 @@
     {
       "point_id": "load_c4_r900_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 144.0,
       "mu_per_minute": 40.0,
@@ -639,7 +788,9 @@
     {
       "point_id": "load_c4_r950_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 152.0,
       "mu_per_minute": 40.0,
@@ -648,7 +799,9 @@
     {
       "point_id": "load_c6_r200_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 48.00000000000001,
       "mu_per_minute": 40.0,
@@ -657,7 +810,9 @@
     {
       "point_id": "load_c6_r400_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 96.00000000000001,
       "mu_per_minute": 40.0,
@@ -666,7 +821,9 @@
     {
       "point_id": "load_c6_r500_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -675,7 +832,9 @@
     {
       "point_id": "load_c6_r600_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 144.0,
       "mu_per_minute": 40.0,
@@ -684,7 +843,9 @@
     {
       "point_id": "load_c6_r750_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 180.0,
       "mu_per_minute": 40.0,
@@ -693,7 +854,9 @@
     {
       "point_id": "load_c6_r800_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 192.00000000000003,
       "mu_per_minute": 40.0,
@@ -702,7 +865,9 @@
     {
       "point_id": "load_c6_r900_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 216.0,
       "mu_per_minute": 40.0,
@@ -711,7 +876,9 @@
     {
       "point_id": "load_c6_r950_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 227.99999999999997,
       "mu_per_minute": 40.0,
@@ -720,7 +887,9 @@
     {
       "point_id": "load_c8_r200_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 64.0,
       "mu_per_minute": 40.0,
@@ -729,7 +898,9 @@
     {
       "point_id": "load_c8_r400_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 128.0,
       "mu_per_minute": 40.0,
@@ -738,7 +909,9 @@
     {
       "point_id": "load_c8_r500_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 160.0,
       "mu_per_minute": 40.0,
@@ -747,7 +920,9 @@
     {
       "point_id": "load_c8_r600_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 192.0,
       "mu_per_minute": 40.0,
@@ -756,7 +931,9 @@
     {
       "point_id": "load_c8_r750_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 240.0,
       "mu_per_minute": 40.0,
@@ -765,7 +942,9 @@
     {
       "point_id": "load_c8_r800_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 256.0,
       "mu_per_minute": 40.0,
@@ -774,7 +953,9 @@
     {
       "point_id": "load_c8_r900_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 288.0,
       "mu_per_minute": 40.0,
@@ -783,7 +964,9 @@
     {
       "point_id": "load_c8_r950_constant",
       "experiment": "load_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 8,
       "lambda_per_minute": 304.0,
       "mu_per_minute": 40.0,
@@ -792,7 +975,9 @@
     {
       "point_id": "servers_c4_constant",
       "experiment": "server_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 4,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -801,7 +986,9 @@
     {
       "point_id": "servers_c5_constant",
       "experiment": "server_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 5,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -810,7 +997,9 @@
     {
       "point_id": "servers_c6_constant",
       "experiment": "server_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 6,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -819,7 +1008,9 @@
     {
       "point_id": "servers_c7_constant",
       "experiment": "server_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
       "servers": 7,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -828,7 +1019,504 @@
     {
       "point_id": "servers_c8_constant",
       "experiment": "server_sweep",
+      "model": "constant",
       "arrival_model": "constant",
+      "service_model": "exponential",
+      "servers": 8,
+      "lambda_per_minute": 120.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.375
+    },
+    {
+      "point_id": "load_c1_r200_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 8.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.2
+    },
+    {
+      "point_id": "load_c1_r400_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 16.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.4
+    },
+    {
+      "point_id": "load_c1_r500_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 20.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.5
+    },
+    {
+      "point_id": "load_c1_r600_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 24.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.6
+    },
+    {
+      "point_id": "load_c1_r750_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 30.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.75
+    },
+    {
+      "point_id": "load_c1_r800_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 32.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.8
+    },
+    {
+      "point_id": "load_c1_r900_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 36.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.9
+    },
+    {
+      "point_id": "load_c1_r950_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 1,
+      "lambda_per_minute": 38.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.95
+    },
+    {
+      "point_id": "load_c2_r200_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 16.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.2
+    },
+    {
+      "point_id": "load_c2_r400_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 32.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.4
+    },
+    {
+      "point_id": "load_c2_r500_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 40.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.5
+    },
+    {
+      "point_id": "load_c2_r600_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 48.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.6
+    },
+    {
+      "point_id": "load_c2_r750_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 60.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.75
+    },
+    {
+      "point_id": "load_c2_r800_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 64.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.8
+    },
+    {
+      "point_id": "load_c2_r900_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 72.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.9
+    },
+    {
+      "point_id": "load_c2_r950_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 2,
+      "lambda_per_minute": 76.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.95
+    },
+    {
+      "point_id": "load_c4_r200_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 32.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.2
+    },
+    {
+      "point_id": "load_c4_r400_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 64.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.4
+    },
+    {
+      "point_id": "load_c4_r500_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 80.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.5
+    },
+    {
+      "point_id": "load_c4_r600_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 96.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.6
+    },
+    {
+      "point_id": "load_c4_r750_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 120.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.75
+    },
+    {
+      "point_id": "load_c4_r800_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 128.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.8
+    },
+    {
+      "point_id": "load_c4_r900_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 144.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.9
+    },
+    {
+      "point_id": "load_c4_r950_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 152.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.95
+    },
+    {
+      "point_id": "load_c6_r200_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 48.00000000000001,
+      "mu_per_minute": 40.0,
+      "rho": 0.20000000000000004
+    },
+    {
+      "point_id": "load_c6_r400_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 96.00000000000001,
+      "mu_per_minute": 40.0,
+      "rho": 0.4000000000000001
+    },
+    {
+      "point_id": "load_c6_r500_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 120.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.5
+    },
+    {
+      "point_id": "load_c6_r600_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 144.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.6
+    },
+    {
+      "point_id": "load_c6_r750_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 180.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.75
+    },
+    {
+      "point_id": "load_c6_r800_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 192.00000000000003,
+      "mu_per_minute": 40.0,
+      "rho": 0.8000000000000002
+    },
+    {
+      "point_id": "load_c6_r900_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 216.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.9
+    },
+    {
+      "point_id": "load_c6_r950_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 227.99999999999997,
+      "mu_per_minute": 40.0,
+      "rho": 0.9499999999999998
+    },
+    {
+      "point_id": "load_c8_r200_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 64.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.2
+    },
+    {
+      "point_id": "load_c8_r400_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 128.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.4
+    },
+    {
+      "point_id": "load_c8_r500_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 160.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.5
+    },
+    {
+      "point_id": "load_c8_r600_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 192.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.6
+    },
+    {
+      "point_id": "load_c8_r750_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 240.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.75
+    },
+    {
+      "point_id": "load_c8_r800_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 256.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.8
+    },
+    {
+      "point_id": "load_c8_r900_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 288.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.9
+    },
+    {
+      "point_id": "load_c8_r950_mdc",
+      "experiment": "load_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 8,
+      "lambda_per_minute": 304.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.95
+    },
+    {
+      "point_id": "servers_c4_mdc",
+      "experiment": "server_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 4,
+      "lambda_per_minute": 120.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.75
+    },
+    {
+      "point_id": "servers_c5_mdc",
+      "experiment": "server_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 5,
+      "lambda_per_minute": 120.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.6
+    },
+    {
+      "point_id": "servers_c6_mdc",
+      "experiment": "server_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 6,
+      "lambda_per_minute": 120.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.5
+    },
+    {
+      "point_id": "servers_c7_mdc",
+      "experiment": "server_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
+      "servers": 7,
+      "lambda_per_minute": 120.0,
+      "mu_per_minute": 40.0,
+      "rho": 0.42857142857142855
+    },
+    {
+      "point_id": "servers_c8_mdc",
+      "experiment": "server_sweep",
+      "model": "mdc",
+      "arrival_model": "poisson",
+      "service_model": "deterministic",
       "servers": 8,
       "lambda_per_minute": 120.0,
       "mu_per_minute": 40.0,
@@ -1375,29 +2063,296 @@
       "total_waited_arrivals": 62,
       "warmup_s_mean": 2500.000001752,
       "measurement_s_mean": 50000.0
+    },
+    "load_c1_r200_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 640769,
+      "warmup_s_mean": 37522.59446211947,
+      "measurement_s_mean": 749550.6284737174
+    },
+    "load_c1_r400_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1280262,
+      "warmup_s_mean": 18795.191758371344,
+      "measurement_s_mean": 375125.7563492598
+    },
+    "load_c1_r500_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1599255,
+      "warmup_s_mean": 14968.415657926469,
+      "measurement_s_mean": 299852.51471871935
+    },
+    "load_c1_r600_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1920519,
+      "warmup_s_mean": 12502.056097497125,
+      "measurement_s_mean": 249877.1884690384
+    },
+    "load_c1_r750_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2400503,
+      "warmup_s_mean": 9979.872825192188,
+      "measurement_s_mean": 200061.63657547443
+    },
+    "load_c1_r800_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2559286,
+      "warmup_s_mean": 9339.459947495094,
+      "measurement_s_mean": 187547.22939364178
+    },
+    "load_c1_r900_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2881640,
+      "warmup_s_mean": 8355.873260023687,
+      "measurement_s_mean": 166539.22054808846
+    },
+    "load_c1_r950_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 3040163,
+      "warmup_s_mean": 7911.812184890812,
+      "measurement_s_mean": 157864.5991077466
+    },
+    "load_c2_r200_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 206835,
+      "warmup_s_mean": 18695.201720416873,
+      "measurement_s_mean": 375266.5636111736
+    },
+    "load_c2_r400_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 707071,
+      "warmup_s_mean": 9389.490110665374,
+      "measurement_s_mean": 187604.32401104082
+    },
+    "load_c2_r500_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1034682,
+      "warmup_s_mean": 7497.533213548063,
+      "measurement_s_mean": 150039.8539080776
+    },
+    "load_c2_r600_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1401604,
+      "warmup_s_mean": 6247.528143780875,
+      "measurement_s_mean": 125147.30395088518
+    },
+    "load_c2_r750_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2021467,
+      "warmup_s_mean": 5024.939137192812,
+      "measurement_s_mean": 100032.31897087127
+    },
+    "load_c2_r800_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2245097,
+      "warmup_s_mean": 4691.459050503281,
+      "measurement_s_mean": 93775.16686716603
+    },
+    "load_c2_r900_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2710116,
+      "warmup_s_mean": 4177.709646953188,
+      "measurement_s_mean": 83351.12417712607
+    },
+    "load_c2_r950_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2953696,
+      "warmup_s_mean": 3952.4638099601875,
+      "measurement_s_mean": 78929.90297677866
+    },
+    "load_c4_r200_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 29180,
+      "warmup_s_mean": 9375.374086518124,
+      "measurement_s_mean": 187652.7449859724
+    },
+    "load_c4_r400_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 271971,
+      "warmup_s_mean": 4688.7268369517815,
+      "measurement_s_mean": 93771.5955553465
+    },
+    "load_c4_r500_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 521100,
+      "warmup_s_mean": 3742.60273134675,
+      "measurement_s_mean": 75002.50335110571
+    },
+    "load_c4_r600_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 870233,
+      "warmup_s_mean": 3125.6602756941875,
+      "measurement_s_mean": 62464.43670042963
+    },
+    "load_c4_r750_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1568542,
+      "warmup_s_mean": 2510.8747103546875,
+      "measurement_s_mean": 50005.360982995
+    },
+    "load_c4_r800_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1848721,
+      "warmup_s_mean": 2336.7534150185,
+      "measurement_s_mean": 46889.687798996965
+    },
+    "load_c4_r900_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2479932,
+      "warmup_s_mean": 2088.4993036856877,
+      "measurement_s_mean": 41671.83076506119
+    },
+    "load_c4_r950_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2828438,
+      "warmup_s_mean": 1978.9936535082813,
+      "measurement_s_mean": 39484.75695796315
+    },
+    "load_c6_r200_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 4784,
+      "warmup_s_mean": 6273.260093671219,
+      "measurement_s_mean": 124934.96498791719
+    },
+    "load_c6_r400_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 119888,
+      "warmup_s_mean": 3122.5539115704064,
+      "measurement_s_mean": 62478.80569072153
+    },
+    "load_c6_r500_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 293361,
+      "warmup_s_mean": 2509.0298750267502,
+      "measurement_s_mean": 50013.55202086381
+    },
+    "load_c6_r600_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 586816,
+      "warmup_s_mean": 2095.1565908989064,
+      "measurement_s_mean": 41659.1391559286
+    },
+    "load_c6_r750_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1278255,
+      "warmup_s_mean": 1666.5323622470937,
+      "measurement_s_mean": 33349.650652428376
+    },
+    "load_c6_r800_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1588740,
+      "warmup_s_mean": 1566.4385490570937,
+      "measurement_s_mean": 31238.165379909125
+    },
+    "load_c6_r900_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2312032,
+      "warmup_s_mean": 1390.7033087246875,
+      "measurement_s_mean": 27789.13796176375
+    },
+    "load_c6_r950_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2732470,
+      "warmup_s_mean": 1316.092115869625,
+      "measurement_s_mean": 26336.811214514873
+    },
+    "load_c8_r200_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 819,
+      "warmup_s_mean": 4681.587918721125,
+      "measurement_s_mean": 93773.84403151485
+    },
+    "load_c8_r400_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 54786,
+      "warmup_s_mean": 2342.085756385781,
+      "measurement_s_mean": 46884.49141567969
+    },
+    "load_c8_r500_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 174052,
+      "warmup_s_mean": 1873.4003139361562,
+      "measurement_s_mean": 37486.17023194056
+    },
+    "load_c8_r600_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 410757,
+      "warmup_s_mean": 1559.0600262449689,
+      "measurement_s_mean": 31240.425602949625
+    },
+    "load_c8_r750_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1070342,
+      "warmup_s_mean": 1248.9782857150626,
+      "measurement_s_mean": 25004.505517605
+    },
+    "load_c8_r800_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1391570,
+      "warmup_s_mean": 1171.9261230783125,
+      "measurement_s_mean": 23439.74188614153
+    },
+    "load_c8_r900_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2194004,
+      "warmup_s_mean": 1043.6206885817187,
+      "measurement_s_mean": 20810.284984115373
+    },
+    "load_c8_r950_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 2663252,
+      "warmup_s_mean": 985.1334176849062,
+      "measurement_s_mean": 19735.609907684408
+    },
+    "servers_c4_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 1566920,
+      "warmup_s_mean": 2503.93328091425,
+      "measurement_s_mean": 50002.02466844287
+    },
+    "servers_c5_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 709334,
+      "warmup_s_mean": 2488.460573062219,
+      "measurement_s_mean": 49969.181321049655
+    },
+    "servers_c6_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 292614,
+      "warmup_s_mean": 2495.625374915219,
+      "measurement_s_mean": 50011.34710993587
+    },
+    "servers_c7_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 112928,
+      "warmup_s_mean": 2514.2876177726876,
+      "measurement_s_mean": 49968.69729499897
+    },
+    "servers_c8_mdc": {
+      "total_measured_arrivals": 3200000,
+      "total_waited_arrivals": 38838,
+      "warmup_s_mean": 2499.8918123563126,
+      "measurement_s_mean": 49945.58088488681
     }
   },
   "measurement_definition": "exact arrival cohort after warmup; time averages end at last measured arrival; then drain",
   "validation": {
     "engine": "ns-3",
     "ns3_version": "3.41",
-    "points": 90,
-    "replication_runs": 450,
+    "points": 135,
+    "replication_runs": 1890,
     "measured_arrivals_per_run": [
       100000
     ],
     "replications_per_point": [
-      5
+      5,
+      32
     ],
-    "total_measured_arrivals": 45000000,
-    "total_generated_arrivals": 47250000,
-    "total_network_sent": 47250000,
-    "total_network_received": 47250000,
-    "max_network_delay_s": 2.491999999999989e-06,
-    "mmc_theory_comparisons": 180,
-    "mmc_theory_in_ci95": 167,
-    "dmc_theory_comparisons": 180,
-    "dmc_theory_in_ci95": 156,
+    "total_measured_arrivals": 189000000,
+    "total_generated_arrivals": 198450000,
+    "total_network_sent": 198450000,
+    "total_network_received": 198450000,
+    "max_network_delay_s": 2.4959999999999978e-06,
     "arrival_comparisons": 180,
     "max_flow_residual": 0,
     "zero_wait_observed_points": [
@@ -1411,18 +2366,6 @@
       "load_c8_r200_constant",
       "servers_c8_constant"
     ],
-    "mmc_mean_relative_error_pct": {
-      "wait_prob": 0.8463112249772292,
-      "avg_queue": 2.5270266342795145,
-      "avg_wait_s": 2.4989726330574014,
-      "avg_response_s": 0.6830008631856131
-    },
-    "dmc_mean_relative_error_pct": {
-      "wait_prob": 7.403883589734675,
-      "avg_queue": 7.502545148591316,
-      "avg_wait_s": 7.50214083305041,
-      "avg_response_s": 0.5102865490944269
-    },
     "mean_relative_error_pct_min_waits": {
       "poisson": {
         "wait_prob": 0.8463112249772292,
@@ -1431,11 +2374,41 @@
         "avg_response_s": 0.6830008631856131
       },
       "constant": {
-        "wait_prob": 1.3362570935645945,
-        "avg_queue": 2.3281984619538525,
-        "avg_wait_s": 2.3277547009937547,
-        "avg_response_s": 0.5394916281377524
+        "wait_prob": 1.3362570935555016,
+        "avg_queue": 2.328198461903332,
+        "avg_wait_s": 2.3277547009432307,
+        "avg_response_s": 0.5394916281473275
+      },
+      "mdc": {
+        "wait_prob": 0.23298927897108115,
+        "avg_queue": 0.5540118206563164,
+        "avg_wait_s": 0.5328588689533988,
+        "avg_response_s": 0.15122835578366992
       }
+    },
+    "mmc_theory_comparisons": 180,
+    "mmc_theory_in_ci95": 167,
+    "mmc_mean_relative_error_pct": {
+      "wait_prob": 0.8463112249772292,
+      "avg_queue": 2.5270266342795145,
+      "avg_wait_s": 2.4989726330574014,
+      "avg_response_s": 0.6830008631856131
+    },
+    "dmc_theory_comparisons": 180,
+    "dmc_theory_in_ci95": 156,
+    "dmc_mean_relative_error_pct": {
+      "wait_prob": 7.403883589720289,
+      "avg_queue": 7.5025451484376315,
+      "avg_wait_s": 7.502140832896722,
+      "avg_response_s": 0.5102865491031506
+    },
+    "mdc_theory_comparisons": 180,
+    "mdc_theory_in_ci95": 173,
+    "mdc_mean_relative_error_pct": {
+      "wait_prob": 0.23298927897108115,
+      "avg_queue": 0.5540118206563164,
+      "avg_wait_s": 0.5328588689533988,
+      "avg_response_s": 0.15122835578366992
     }
   }
 }

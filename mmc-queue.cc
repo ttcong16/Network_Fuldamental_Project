@@ -1,10 +1,11 @@
+
 // ns-3.41. Run mmc-queue from scratch through the ns-3 runner.
 // A UDP source feeds one shared application FIFO served by c parallel workers.
 //
 // One execution = one independent replication of one configuration:
 //   client node --(UDP over a point-to-point link)--> server node
 //   RequestSource sends warmup + measured requests (Poisson or evenly spaced),
-//   QueueServer queues them in one FIFO and serves them with c workers (exp(mu)).
+//   QueueServer queues them in one FIFO and serves them with c workers (exponential or fixed service).
 // At the end, main() prints a CSV header and exactly one data row for Python.
 #include "ns3/core-module.h"
 #include "ns3/internet-module.h"
@@ -23,7 +24,7 @@
 
 using namespace ns3;
 
-static constexpr int REQUEST_BYTES = 64;        // payload of one request packet
+static int requestBytes = 64;        // payload of one request packet
 static constexpr uint16_t SERVER_PORT = 9000;   // UDP port of the queue server
 
 // Client application: generates the arrival process.
@@ -70,11 +71,11 @@ class RequestSource : public Application
     // Timestamp each request so the server can measure link delay separately.
     void Send()
     {
-        Ptr<Packet> packet = Create<Packet>(REQUEST_BYTES);
+        Ptr<Packet> packet = Create<Packet>(requestBytes);
         TimestampTag timestamp;
         timestamp.SetTimestamp(Simulator::Now());
         packet->AddPacketTag(timestamp);
-        NS_ABORT_MSG_IF(m_socket->Send(packet) != REQUEST_BYTES, "UDP send failed");
+        NS_ABORT_MSG_IF(m_socket->Send(packet) != requestBytes, "UDP send failed");
         ++m_sent;
         if (m_sent < m_total) // stop after exactly warmup + measured requests
         {
@@ -109,18 +110,29 @@ class QueueServer : public Application
         RecordState();
     }
 
-    // Configure c workers, exponential service and optional CSV tracing.
+    // Configure c workers, their service times and optional CSV tracing.
     //   workers: c; mu: service rate per worker per second;
     //   warmup / measured: request counts; traceFile / queueTrace: optional CSV paths ("" = off).
-    void Setup(uint32_t workers, double mu, uint32_t warmup, uint32_t measured,
+    void Setup(uint32_t workers, double mu, const std::string& serviceModel,
+               uint32_t warmup, uint32_t measured,
                const std::string& traceFile, const std::string& queueTrace)
     {
         m_workers = workers;
         m_warmup = warmup;
         m_measured = measured;
         m_started = warmup == 0; // with no warmup, measurement starts at time 0
-        m_service = CreateObject<ExponentialRandomVariable>();
-        m_service->SetAttribute("Mean", DoubleValue(1.0 / mu));
+        m_serviceModel = serviceModel;
+        if (serviceModel == "deterministic")
+        {
+            // M/D/c: every request occupies one worker for exactly 1/mu seconds.
+            m_service = CreateObject<ConstantRandomVariable>();
+            m_service->SetAttribute("Constant", DoubleValue(1.0 / mu));
+        }
+        else
+        {
+            m_service = CreateObject<ExponentialRandomVariable>();
+            m_service->SetAttribute("Mean", DoubleValue(1.0 / mu));
+        }
         m_service->SetStream(1); // Keep service samples independent of the source.
         if (!traceFile.empty())
         {
@@ -153,18 +165,19 @@ class QueueServer : public Application
         const double averageBusy = m_areaBusy / duration;
         const double averageResponse = m_sumResponse / m_measured;
         const double throughput = m_windowDepartures / duration;
+        const double throughputMbps = throughput * requestBytes * 8.0 / 1e6;
         // Little's law check N = lambda T; reported, not enforced.
         const double littleResidual = averageQueue + averageBusy - throughput * averageResponse;
 
         // Column order must match what lab/experiment.py simulate_once expects.
-        std::cout << "engine,ns3_version,arrival_model,wait_prob,avg_queue,avg_wait_s,avg_response_s,"
-            "avg_system,utilization,throughput_rps,avg_service_s,arrivals,generated_arrivals,"
+        std::cout << "engine,ns3_version,arrival_model,service_model,wait_prob,avg_queue,avg_wait_s,avg_response_s,"
+            "avg_system,utilization,throughput_rps,throughput_mbps,avg_service_s,arrivals,generated_arrivals,"
             "network_sent,network_received,max_network_delay_s,waited_arrivals,cohort_completed,"
             "departures_in_window,number_at_start,number_at_end,warmup_s,measurement_s,flow_residual,little_residual\n";
-        std::cout << std::setprecision(17) << "ns-3,3.41," << model << ','
+        std::cout << std::setprecision(17) << "ns-3,3.41," << model << ',' << m_serviceModel << ','
             << double(m_waited) / m_measured << ',' << averageQueue << ',' << m_sumWait / m_measured << ','
             << averageResponse << ',' << averageQueue + averageBusy << ',' << averageBusy / m_workers << ','
-            << throughput << ','
+            << throughput << ',' << throughputMbps << ','
             << m_sumService / m_measured << ',' << m_measured << ',' << m_received << ',' << sent << ','
             << m_received << ',' << m_maxNetworkDelay << ',' << m_waited << ',' << m_completed << ','
             << m_windowDepartures << ',' << m_nStart << ',' << m_nEnd << ',' << m_start << ','
@@ -325,7 +338,8 @@ class QueueServer : public Application
 
     // Application state and request counts.
     Ptr<Socket> m_socket;
-    Ptr<ExponentialRandomVariable> m_service;
+    std::string m_serviceModel;
+    Ptr<RandomVariableStream> m_service;
     std::deque<Job> m_queue;
     uint32_t m_workers = 0, m_warmup = 0, m_measured = 0, m_busy = 0;
     uint32_t m_received = 0, m_waited = 0, m_completed = 0, m_windowDepartures = 0;
@@ -352,6 +366,7 @@ int main(int argc, char* argv[])
     double mu = 40.0 / 60.0;   // Requests per second per worker.
     std::string linkRate = "1Gbps";
     std::string linkDelay = "1us";
+    std::string serviceModel = "exponential";
     std::string arrivalModel = "poisson", traceFile, queueTrace, pcapPrefix, animationFile;
 
     // Python passes every value below; see simulate_once in lab/experiment.py.
@@ -363,7 +378,9 @@ int main(int argc, char* argv[])
     cmd.AddValue("arrivals", "Exact measured arrivals", arrivals);
     cmd.AddValue("baseSeed", "ns-3 RNG base seed", baseSeed);
     cmd.AddValue("run", "Independent ns-3 RNG run/substream number", run);
-    cmd.AddValue("arrivalModel", "poisson (M/M/c) or constant (D/M/c)", arrivalModel);
+    cmd.AddValue("arrivalModel", "poisson or constant", arrivalModel);
+    cmd.AddValue("serviceModel", "exponential or deterministic", serviceModel);
+    cmd.AddValue("requestBytes", "UDP payload in bytes", requestBytes);
     cmd.AddValue("linkRate", "Point-to-point data rate (e.g. 1Gbps)", linkRate);
     cmd.AddValue("linkDelay", "Point-to-point propagation delay (e.g. 1us)", linkDelay);
     cmd.AddValue("traceFile", "Optional per-request CSV for a small demonstration", traceFile);
@@ -373,6 +390,10 @@ int main(int argc, char* argv[])
     cmd.Parse(argc, argv);
     // Reject unstable (lambda >= c mu) or out-of-range parameters before simulating.
     NS_ABORT_MSG_IF(arrivalModel != "poisson" && arrivalModel != "constant", "Use poisson or constant");
+    NS_ABORT_MSG_IF(serviceModel != "exponential" && serviceModel != "deterministic",
+                    "Use exponential or deterministic service");
+    NS_ABORT_MSG_IF(serviceModel == "deterministic" && arrivalModel != "poisson", "Choose M/M/c, D/M/c or M/D/c");
+    NS_ABORT_MSG_IF(requestBytes < 1 || requestBytes > 65507, "Invalid UDP payload size");
     NS_ABORT_MSG_IF(!servers || !arrivals || !std::isfinite(lambda) || !std::isfinite(mu)
                     || lambda <= 0 || mu <= 0 || lambda >= servers * mu || !baseSeed || baseSeed >= 4294944443u
                     || uint64_t(warmup) + arrivals >= (uint64_t(1) << 32)
@@ -397,7 +418,7 @@ int main(int argc, char* argv[])
 
     // Start the receiver first so it is ready before the sender can queue its first request.
     Ptr<QueueServer> server = CreateObject<QueueServer>();
-    server->Setup(servers, mu, warmup, arrivals, traceFile, queueTrace);
+    server->Setup(servers, mu, serviceModel, warmup, arrivals, traceFile, queueTrace);
     nodes.Get(1)->AddApplication(server);
     server->SetStartTime(Seconds(0));
     Ptr<RequestSource> source = CreateObject<RequestSource>();

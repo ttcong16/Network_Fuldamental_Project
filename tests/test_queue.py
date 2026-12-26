@@ -14,10 +14,10 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 import config
-from lab import experiment as sweep
+from lab import experiment as experiments
 from lab.experiment import make_seed, simulate_once, summarize_replications
-from lab.report import _verify_replications_match, read_sweep, run_validation
-from main import analytical_point, arrival_epoch_metrics, decay_rate, dmc_metrics, main, mmc_metrics
+from lab.report import _verify_replications_match, read_experiment, run_validation
+from main import analytical_point, arrival_epoch_metrics, decay_rate, dmc_metrics, main, mdc_metrics, mmc_metrics
 
 
 class QueueTests(unittest.TestCase):
@@ -54,6 +54,31 @@ class QueueTests(unittest.TestCase):
                 self.assertAlmostEqual(r["wait_prob"], sigma, places=12)
                 self.assertAlmostEqual(r["avg_wait_s"], sigma / (mu * (1 - sigma)), places=8)
 
+    def test_md1_matches_closed_form(self):
+        """For c = 1 the fixed-service chain must give the M/D/1 formula."""
+        mu = 40 / 60
+        for rho in config.RHO_VALUES:
+            with self.subTest(rho=rho):
+                result = mdc_metrics(rho * mu, mu, 1)
+                self.assertAlmostEqual(result["wait_prob"], rho, places=10)
+                self.assertAlmostEqual(result["avg_wait_s"], rho / (2 * mu * (1 - rho)), places=8)
+        with self.assertRaises(ValueError):
+            mdc_metrics(4, 1, 4)
+
+    def test_mdc_exercise_and_throughput(self):
+        """For multiple workers the mean M/D/c wait differs from half the M/M/c wait."""
+        point = experiments.Scenario("mdc", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40, "poisson", "deterministic")
+        result = analytical_point(point)
+        self.assertEqual(result["model"], "mdc")
+        self.assertAlmostEqual(result["wait_prob"], .49043722508)
+        self.assertAlmostEqual(result["avg_queue"], .80088347978)
+        self.assertAlmostEqual(result["avg_wait_s"], .40044173989)
+        self.assertAlmostEqual(result["avg_response_s"], 1.90044173989)
+        for solver in (mmc_metrics, dmc_metrics, mdc_metrics):
+            self.assertAlmostEqual(solver(2, 40 / 60, 4)["throughput_mbps"], .001024)
+        with self.assertRaises(ValueError):
+            experiments.Scenario("ddc", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40, "constant", "deterministic")
+
     def test_arrival_epoch_chain_reproduces_erlang_c(self):
         """The GI/M/c chain fed with exponential gaps gives back Erlang C."""
         # With exponential gaps the same chain must give Erlang C, which checks the solver itself.
@@ -85,7 +110,7 @@ class QueueTests(unittest.TestCase):
                 mmc_metrics(lam, mu, c)
         for seed in (0, 4_294_944_443):
             with self.subTest(seed=seed), self.assertRaises(ValueError):
-                sweep.SimulationSettings(seed=seed)
+                experiments.SimulationSettings(seed=seed)
 
     def test_ns3_trace_fifo_parallelism_warmup_and_drain(self):
         """Check one ns-3 run against its per-request trace.
@@ -93,8 +118,8 @@ class QueueTests(unittest.TestCase):
         Verifies the packet counts, the shared FIFO order, at most c busy workers,
         the time averages over the window, and that the cohort drains after it.
         """
-        point = sweep.Scenario("trace", "load_sweep", 2, 108, 60)
-        settings = sweep.SimulationSettings(30, 500, 5)
+        point = experiments.Scenario("trace", config.TRAFFIC_INTENSITY_EXPERIMENT, 2, 108, 60)
+        settings = experiments.SimulationSettings(30, 500, 5)
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "jobs.csv"
             r = simulate_once(point, make_seed("trace", 0), settings, trace_file=trace)
@@ -135,8 +160,8 @@ class QueueTests(unittest.TestCase):
 
     def test_ns3_matches_known_theory(self):
         """A full-length Poisson run lands close to the Erlang C values."""
-        point = sweep.Scenario("known", "load_sweep", 4, 120, 40)
-        r = simulate_once(point, make_seed("known", 0), sweep.SimulationSettings())
+        point = experiments.Scenario("known", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40)
+        r = simulate_once(point, make_seed("known", 0), experiments.SimulationSettings())
         theory = mmc_metrics(point.arrival_rate, point.service_rate, point.servers)
         self.assertLess(abs(r["wait_prob"] - theory["wait_prob"]), .03)
         self.assertLess(abs(r["avg_wait_s"] - theory["avg_wait_s"]), .08)
@@ -144,19 +169,40 @@ class QueueTests(unittest.TestCase):
 
     def test_ns3_constant_arrivals_match_dmc_theory(self):
         """A full-length evenly spaced run lands close to the D/M/c chain values."""
-        point = sweep.Scenario("known_dmc", "load_sweep", 4, 120, 40, "constant")
-        r = simulate_once(point, make_seed(point.point_id, 0), sweep.SimulationSettings())
+        point = experiments.Scenario("known_dmc", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40, "constant")
+        r = simulate_once(point, make_seed(point.point_id, 0), experiments.SimulationSettings())
         theory = dmc_metrics(point.arrival_rate, point.service_rate, point.servers)
         self.assertLess(abs(r["wait_prob"] - theory["wait_prob"]), .03)
         self.assertLess(abs(r["avg_wait_s"] - theory["avg_wait_s"]), .06)
         self.assertLess(abs(r["avg_response_s"] - theory["avg_response_s"]), .10)
 
+    def test_ns3_mdc_service_and_payload(self):
+        """Check fixed service per request, variable arrival gaps and completed payload bits."""
+        point = experiments.Scenario("known_mdc", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40, "poisson", "deterministic")
+        seed = make_seed(point.point_id, 0)
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "mdc.csv"
+            result = simulate_once(point, seed, experiments.SimulationSettings(50, 2000, 5), trace_file=trace)
+            jobs = experiments.load_rows(trace)
+        self.assertEqual(len(jobs), 2050)
+        for job in jobs:
+            self.assertAlmostEqual(float(job["completion_s"]) - float(job["start_s"]), 1.5)
+        arrivals = sorted(float(job["arrival_s"]) for job in jobs)
+        gaps = [b - a for a, b in zip(arrivals, arrivals[1:])]
+        self.assertAlmostEqual(statistics.stdev(gaps) / statistics.mean(gaps), 1, delta=.1)
+        bits = result["departures_in_window"] * 64 * 8
+        self.assertAlmostEqual(result["throughput_mbps"], bits / result["measurement_s"] / 1e6, places=12)
+        full = simulate_once(point, seed)
+        theory = analytical_point(point)
+        self.assertAlmostEqual(full["wait_prob"], theory["wait_prob"], delta=.025)
+        self.assertAlmostEqual(full["avg_wait_s"], theory["avg_wait_s"], delta=.04)
+
     def test_netanim_observes_queue_without_changing_results(self):
         """Writing a NetAnim XML leaves the measured results identical, and its counters are sane."""
-        for model in config.ARRIVAL_MODELS:
+        for model in config.QUEUE_MODELS:
             with self.subTest(model=model):
-                point = sweep.Scenario("animation", "load_sweep", 2, 108, 60, model)
-                settings = sweep.SimulationSettings(0, 200, 5)
+                point = experiments.Scenario("animation", config.TRAFFIC_INTENSITY_EXPERIMENT, 2, 108, 60, *config.QUEUE_MODELS[model])
+                settings = experiments.SimulationSettings(0, 200, 5)
                 seed = make_seed(point.point_id, 0)
                 baseline = simulate_once(point, seed, settings)
                 with tempfile.TemporaryDirectory() as folder:
@@ -175,23 +221,26 @@ class QueueTests(unittest.TestCase):
                 self.assertEqual([values[name][-1] for name in names], [0, 0, 200])
 
     def test_default_scope_and_sample_count(self):
-        """The default config.py grid has 90 points and 45,000,000 measured requests."""
-        settings = sweep.SimulationSettings()
-        points = sweep.scenarios()
-        self.assertEqual(config.EXPERIMENTS, ("load_sweep", "server_sweep"))
-        self.assertEqual(len(points), 90)
+        """The default grid has 135 points and 189,000,000 measured requests."""
+        settings = experiments.SimulationSettings()
+        points = experiments.scenarios()
+        self.assertEqual(config.EXPERIMENTS, (config.TRAFFIC_INTENSITY_EXPERIMENT, config.SERVER_COUNT_EXPERIMENT))
+        self.assertEqual(len(points), 135)
         self.assertEqual(settings.measurement_arrivals, 100_000)
-        self.assertEqual(settings.replications, 5)
-        self.assertEqual(len(points) * settings.replications * settings.measurement_arrivals, 45_000_000)
-        self.assertIn(1, {p.servers for p in points if p.experiment == "load_sweep"})
-        for model in config.ARRIVAL_MODELS:
-            self.assertEqual(sum(p.arrival_model == model and p.experiment == "load_sweep" for p in points), 40)
-            self.assertEqual(sum(p.arrival_model == model and p.experiment == "server_sweep" for p in points), 5)
+        self.assertEqual({model: settings.replication_count(model) for model in config.QUEUE_MODELS},
+                         {"poisson": 5, "constant": 5, "mdc": 32})
+        runs = sum(settings.replication_count(point.model) for point in points)
+        self.assertEqual(runs, 1_890)
+        self.assertEqual(runs * settings.measurement_arrivals, 189_000_000)
+        self.assertIn(1, {p.servers for p in points if p.experiment == config.TRAFFIC_INTENSITY_EXPERIMENT})
+        for model in config.QUEUE_MODELS:
+            self.assertEqual(sum(p.model == model and p.experiment == config.TRAFFIC_INTENSITY_EXPERIMENT for p in points), 40)
+            self.assertEqual(sum(p.model == model and p.experiment == config.SERVER_COUNT_EXPERIMENT for p in points), 5)
 
     def test_constant_arrivals_fifo_and_state_trace(self):
         """The constant source sends exactly every 1/lambda; the queue trace matches the averages."""
-        point = sweep.Scenario("constant_trace", "load_sweep", 2, 108, 60, "constant")
-        settings = sweep.SimulationSettings(30, 1000, 5)
+        point = experiments.Scenario("constant_trace", config.TRAFFIC_INTENSITY_EXPERIMENT, 2, 108, 60, "constant")
+        settings = experiments.SimulationSettings(30, 1000, 5)
         with tempfile.TemporaryDirectory() as folder:
             jobs_path, queue_path = Path(folder) / "jobs.csv", Path(folder) / "queue.csv"
             r = simulate_once(point, make_seed(point.point_id, 0), settings,
@@ -220,10 +269,10 @@ class QueueTests(unittest.TestCase):
 
     def test_poisson_intervals_are_not_constant(self):
         """Poisson gaps have mean 1/lambda and coefficient of variation close to 1."""
-        point = sweep.Scenario("poisson_trace", "load_sweep", 4, 120, 40)
+        point = experiments.Scenario("poisson_trace", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40)
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "jobs.csv"
-            simulate_once(point, make_seed(point.point_id, 0), sweep.SimulationSettings(0, 5000, 5), trace_file=trace)
+            simulate_once(point, make_seed(point.point_id, 0), experiments.SimulationSettings(0, 5000, 5), trace_file=trace)
             with trace.open() as f:
                 jobs = sorted(csv.DictReader(f), key=lambda j: int(j["id"]))
         gaps = [float(b["arrival_s"]) - float(a["arrival_s"]) for a, b in zip(jobs, jobs[1:])]
@@ -232,28 +281,28 @@ class QueueTests(unittest.TestCase):
 
     def test_each_source_uses_its_own_theory(self):
         """Constant points get D/M/c theory, not Erlang C; unknown models are rejected."""
-        point = sweep.Scenario("dmc", "load_sweep", 4, 120, 40, "constant")
+        point = experiments.Scenario("dmc", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40, "constant")
         row = analytical_point(point)
         expected = dmc_metrics(point.arrival_rate, point.service_rate, point.servers)
         self.assertEqual(row["arrival_model"], "constant")
         self.assertAlmostEqual(row["avg_wait_s"], expected["avg_wait_s"])
         self.assertNotAlmostEqual(row["wait_prob"], mmc_metrics(2, 40 / 60, 4)["wait_prob"], places=2)
         with self.assertRaises(ValueError):
-            sweep.Scenario("bad", "load_sweep", 4, 120, 40, "unknown")
+            experiments.Scenario("bad", config.TRAFFIC_INTENSITY_EXPERIMENT, 4, 120, 40, "unknown")
 
     def test_reproducibility(self):
         """The same run number gives the same result; another replication gets another number."""
-        for model in config.ARRIVAL_MODELS:
-            point = sweep.Scenario("test_" + model, "load_sweep", 2, 60, 60, model)
-            settings = sweep.SimulationSettings(20, 1000, 5)
+        for model in config.QUEUE_MODELS:
+            point = experiments.Scenario("test_" + model, config.TRAFFIC_INTENSITY_EXPERIMENT, 2, 60, 60, *config.QUEUE_MODELS[model])
+            settings = experiments.SimulationSettings(20, 1000, 5)
             seed = make_seed(point.point_id, 0)
             self.assertEqual(simulate_once(point, seed, settings), simulate_once(point, seed, settings))
             self.assertNotEqual(seed, make_seed(point.point_id, 1))
 
-    def test_compact_pipeline_and_mmc_only_reference(self):
+    def test_compact_pipeline_for_three_models(self):
         """Run main.py end to end with small samples and check every output file.
 
-        Also checks that validation catches an edited summary statistic.
+        Also checks that validation catches edited analytical and simulation values.
         """
         with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
             root = Path(folder)
@@ -266,22 +315,28 @@ class QueueTests(unittest.TestCase):
                 "summary.md", "figures/analytical_MMc.png", "figures/analytical_DMc.png",
                 "figures/simulation_MMc.png", "figures/simulation_DMc.png",
                 "figures/validate_MMc.png", "figures/validate_DMc.png",
-                "figures/compare_models.png", "figures/worker_sweep.png",
+                "figures/compare_models.png", "figures/number_of_servers.png",
                 "animation/poisson.xml", "animation/constant.xml",
                 "raw/replications.csv", "raw/run_info.json",
+                "analytical/MDc.csv", "simulation/MDc.csv", "animation/mdc.xml",
+                "figures/analytical_MDc.png", "figures/simulation_MDc.png",
+                "figures/validate_MDc.png", "figures/traffic_intensity.png",
             }
             self.assertEqual({str(f.relative_to(root)) for f in root.rglob("*") if f.is_file()}, expected)
             manifest = json.loads((root / "raw/run_info.json").read_text())
             result = manifest["validation"]
-            for model in config.ARRIVAL_MODELS:
+            for model in config.QUEUE_MODELS:
                 self.assertEqual(ET.parse(root / "animation" / f"{model}.xml").getroot().tag, "anim")
-            for filename, model in (("MMc.csv", "poisson"), ("DMc.csv", "constant")):
+            for model, name in config.MODEL_FILES.items():
                 for folder in ("analytical", "simulation"):
-                    rows = sweep.load_rows(root / folder / filename)
+                    rows = experiments.load_rows(root / folder / f"{name}.csv")
                     self.assertEqual(len(rows), 45)
-                    self.assertEqual({r["arrival_model"] for r in rows}, {model})
-            tables = [row for name in config.EXPERIMENTS for row in read_sweep(root, name)]
-            self.assertEqual(len(tables), 360)
+                    self.assertEqual({r["model"] for r in rows}, {model})
+                    self.assertEqual({(r["arrival_model"], r["service_model"]) for r in rows},
+                                     {config.QUEUE_MODELS[model]})
+                    self.assertIn("throughput_mbps", rows[0])
+            tables = [row for name in config.EXPERIMENTS for row in read_experiment(root, name)]
+            self.assertEqual(len(tables), 405)
             primary = [row for row in tables if row["metric"] in config.PRIMARY_METRICS]
             self.assertEqual(len(primary), 180)
             for row in primary:
@@ -289,24 +344,43 @@ class QueueTests(unittest.TestCase):
                 self.assertEqual(float(row["absolute_error"]), abs(m - float(row["theory"])))
                 self.assertEqual(float(row["constant_absolute_error"]), abs(d - float(row["constant_theory"])))
                 self.assertEqual(float(row["constant_minus_poisson"]), d - m)
-            self.assertIn("Đối chiếu D/M/1", (root / "summary.md").read_text(encoding="utf-8"))
+                self.assertEqual(float(row["mdc_absolute_error"]), abs(float(row["mdc_mean"]) - float(row["mdc_theory"])))
+            summary = (root / "summary.md").read_text(encoding="utf-8")
+            for section in ("Đối chiếu D/M/1", "Đối chiếu M/D/1", "Throughput (Mbps)"):
+                self.assertIn(section, summary)
+            for model, path in config.ANALYTICAL_TABLES.items():
+                with self.subTest(model=model):
+                    path = root / path
+                    original = path.read_bytes()
+                    rows = experiments.load_rows(path)
+                    field = "sigma" if model == "constant" else "avg_wait_s"
+                    rows[0][field] = "0.123456789"
+                    experiments.save_rows(path, rows)
+                    try:
+                        with self.assertRaisesRegex(ValueError, f"analytical mismatch: .*{field}"):
+                            run_validation(root)
+                        self.assertEqual((root / "summary.md").read_text(encoding="utf-8"), summary)
+                        self.assertEqual(json.loads((root / "raw/run_info.json").read_text()), manifest)
+                    finally:
+                        path.write_bytes(original)
             # Even a secondary statistic must still be verified against the raw replications.
             path = root / "simulation/DMc.csv"
-            rows = sweep.load_rows(path)
+            rows = experiments.load_rows(path)
             rows[0]["wait_prob_std"] = "-1"
-            sweep.save_rows(path, rows)
+            experiments.save_rows(path, rows)
             with self.assertRaisesRegex(ValueError, "raw/summary mismatch"):
                 run_validation(root)
-        self.assertEqual(result["points"], 90)
-        self.assertEqual(result["replication_runs"], 450)
-        self.assertEqual(result["total_measured_arrivals"], 450_000)
+        self.assertEqual(result["points"], 135)
+        self.assertEqual(result["replication_runs"], 675)
+        self.assertEqual(result["total_measured_arrivals"], 675_000)
         self.assertEqual(result["mmc_theory_comparisons"], 180)
         self.assertEqual(result["dmc_theory_comparisons"], 180)
+        self.assertEqual(result["mdc_theory_comparisons"], 180)
         self.assertEqual(result["arrival_comparisons"], 180)
 
     def test_student_t_interval(self):
         """Mean, standard deviation and the Student-t 95% CI on a known sample 1..5."""
-        point = sweep.scenarios()[0]
+        point = experiments.scenarios()[0]
         runs = [{"base_seed": 1, "warmup_arrivals": 0, "measurement_arrivals": 1,
                  "arrivals": 1, "waited_arrivals": 1, "warmup_s": 0, "measurement_s": 1,
                  **{metric: float(v) for metric in config.METRICS}} for v in range(1, 6)]
@@ -317,8 +391,8 @@ class QueueTests(unittest.TestCase):
 
     def test_raw_summary_and_duplicate_seed_guards(self):
         """Validation rejects duplicated runs, wrong counts, a non-ns-3 engine and edited statistics."""
-        point = sweep.scenarios()[0]
-        settings = sweep.SimulationSettings(20, 1000, 5)
+        point = experiments.scenarios()[0]
+        settings = experiments.SimulationSettings(20, 1000, 5)
         runs = [{**point.metadata(), "replication": rep,
                  "seed": make_seed(point.point_id, rep, settings.seed),
                  **simulate_once(point, make_seed(point.point_id, rep, settings.seed), settings)} for rep in range(5)]
@@ -333,6 +407,10 @@ class QueueTests(unittest.TestCase):
         changed_runs = copy.deepcopy(runs)
         changed_runs[0]["engine"] = "python"
         with self.assertRaisesRegex(ValueError, "expected ns-3"):
+            _verify_replications_match(changed_runs, {point.point_id: summary})
+        changed_runs = copy.deepcopy(runs)
+        changed_runs[0]["throughput_mbps"] *= 10
+        with self.assertRaisesRegex(ValueError, "throughput_mbps"):
             _verify_replications_match(changed_runs, {point.point_id: summary})
         for column in ("avg_wait_s", "avg_wait_s_std", "avg_wait_s_se", "avg_wait_s_ci95_high"):
             changed = dict(summary)
